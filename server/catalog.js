@@ -1,0 +1,130 @@
+'use strict';
+// Full demo catalog (phones, accessories), banners and CMS pages. Applied once per database (settings key `catalog_v2`),
+// idempotent by product name, so it never duplicates or overwrites products the owner already manages.
+const SITE = process.env.STORE_URL || 'https://zstore-wine.vercel.app';
+const img = n => `${SITE}/products/${n}.png`;
+const ban = n => `${SITE}/banners/${n}.jpg`;
+
+const IP_COLORS = 'Natural Titanium,Black Titanium,White Titanium,Blue Titanium';
+// [name, brand, category slug, price, old_price, colors, storages, image, featured, is_new, stockEach]
+const phones = [
+  ['iPhone 17 Pro 256GB', 'Apple', 'iphone', 72000, 76000, IP_COLORS, '256GB,512GB,1TB', 'ip-orange', 1, 1],
+  ['iPhone 17 256GB', 'Apple', 'iphone', 58000, 61000, 'Black,White,Lavender,Sage', '256GB,512GB', 'ip-purple', 1, 1],
+  ['iPhone 16 Pro Max 256GB', 'Apple', 'iphone', 68000, 72000, 'Desert Titanium,Black Titanium,White Titanium', '256GB,512GB,1TB', 'ip-natural', 1, 0],
+  ['iPhone 16 Pro 256GB', 'Apple', 'iphone', 60000, 64000, 'Desert Titanium,Black Titanium,White Titanium', '256GB,512GB', 'ip-deep', 0, 0],
+  ['iPhone 16 Plus 128GB', 'Apple', 'iphone', 52000, 55000, 'Black,White,Pink,Teal', '128GB,256GB', 'ip-pink', 0, 0],
+  ['iPhone 15 Pro Max 256GB', 'Apple', 'iphone', 64500, 90000, IP_COLORS, '256GB,512GB', 'ip-natural', 1, 0],
+  ['iPhone 15 Pro 256GB', 'Apple', 'iphone', 60000, 75000, IP_COLORS, '128GB,256GB,512GB', 'ip-black', 0, 0],
+  ['iPhone 15 128GB', 'Apple', 'iphone', 54000, 70000, 'Pink,Yellow,Green,Blue,Black', '128GB,256GB', 'ip-yellow', 1, 0],
+  ['iPhone 14 Pro Max 256GB', 'Apple', 'iphone', 58500, 70000, 'Deep Purple,Gold,Silver,Space Black', '128GB,256GB', 'ip-purple', 0, 0],
+  ['iPhone 14 128GB', 'Apple', 'iphone', 36000, 42000, 'Midnight,Blue,Purple,Red', '128GB,256GB', 'ip-midnight', 0, 0],
+  ['iPhone 13 128GB', 'Apple', 'iphone', 29500, 34000, 'Midnight,Pink,Blue,Green,Red', '128GB,256GB', 'ip-green', 0, 0],
+  ['iPhone 13 Pro 256GB', 'Apple', 'iphone', 33000, 38000, 'Graphite,Gold,Sierra Blue', '128GB,256GB', 'ip-blue', 0, 0],
+  ['iPhone 13 Pro Max 256GB', 'Apple', 'iphone', 36500, 42000, 'Graphite,Gold,Sierra Blue', '128GB,256GB', 'ip-blue', 0, 0],
+  ['iPhone 11 128GB', 'Apple', 'iphone', 17500, 20500, 'Black,White,Purple,Green,Yellow,Red', '64GB,128GB', 'ip-white', 0, 0],
+
+  ['Samsung Galaxy S24 Plus 256GB', 'Samsung', 'samsung', 88500, 95000, 'Onyx Black,Marble Gray,Cobalt Violet', '256GB,512GB', 'sg-violet', 1, 0],
+  ['Samsung Galaxy S24 256GB', 'Samsung', 'samsung', 79500, 85000, 'Onyx Black,Marble Gray,Amber Yellow', '128GB,256GB', 'sg-cream', 0, 0],
+  ['Samsung Galaxy S23 256GB', 'Samsung', 'samsung', 72500, 80000, 'Phantom Black,Cream,Green', '128GB,256GB', 'sg-green', 0, 0],
+  ['Samsung Galaxy A55 256GB', 'Samsung', 'samsung', 21999, 24500, 'Awesome Navy,Awesome Lilac,Iceblue', '128GB,256GB', 'sg-blue', 1, 1],
+  ['Samsung Galaxy A35 128GB', 'Samsung', 'samsung', 15999, 17900, 'Awesome Navy,Awesome Lilac,Lemon', '128GB,256GB', 'sg-lime', 0, 1],
+  ['Samsung Galaxy A15 128GB', 'Samsung', 'samsung', 6999, 7900, 'Blue Black,Light Blue,Yellow', '128GB', 'sg-black', 0, 0],
+  ['Samsung Galaxy M54 256GB', 'Samsung', 'samsung', 17500, 19500, 'Silver,Dark Blue', '128GB,256GB', 'sg-blue', 0, 0],
+  ['Samsung Galaxy M34 128GB', 'Samsung', 'samsung', 12500, 14000, 'Midnight Blue,Waterfall Blue,Prism Silver', '128GB', 'sg-gray', 0, 0],
+  ['Samsung Galaxy Z Flip 5 256GB', 'Samsung', 'samsung', 62000, 69000, 'Lavender,Mint,Graphite,Cream', '256GB,512GB', 'flip-lav', 1, 0],
+  ['Samsung Galaxy Z Flip 4 128GB', 'Samsung', 'samsung', 45000, 52000, 'Bora Purple,Graphite,Pink Gold', '128GB,256GB', 'flip-gray', 0, 0],
+  ['Samsung Galaxy Z Fold 5 256GB', 'Samsung', 'samsung', 112500, 120000, 'Icy Blue,Phantom Black,Cream', '256GB,512GB,1TB', 'fold-blue', 1, 0],
+  ['Samsung Galaxy Z Fold 4 256GB', 'Samsung', 'samsung', 85000, 95000, 'Graygreen,Phantom Black,Beige', '256GB,512GB', 'fold-gray', 0, 0],
+
+  ['Xiaomi 15T 256GB', 'Xiaomi', 'xiaomi', 24999, 27500, 'Black,Gray,Mocha Gold', '256GB,512GB', 'mi-black', 1, 1],
+  ['Xiaomi 15T Pro 512GB', 'Xiaomi', 'xiaomi', 28999, 31500, 'Black,Gray,Mocha Gold', '512GB', 'mi-titan', 1, 1],
+  ['Xiaomi 15 Ultra 512GB', 'Xiaomi', 'xiaomi', 34999, 38000, 'Black,White,Silver Chrome', '512GB,1TB', 'mi-white', 1, 1],
+  ['Xiaomi 14T Pro 512GB', 'Xiaomi', 'xiaomi', 24499, 27000, 'Titan Black,Titan Gray,Titan Blue', '256GB,512GB', 'mi-blue', 0, 0],
+  ['Xiaomi Redmi Note 14 128GB', 'Xiaomi', 'xiaomi', 8999, 9900, 'Midnight Black,Ocean Blue,Lime Green', '128GB,256GB', 'mi-green', 0, 1],
+  ['Xiaomi Redmi Note 14 Pro+ 256GB', 'Xiaomi', 'xiaomi', 12499, 13900, 'Midnight Black,Mirage Purple,Coral Purple', '256GB,512GB', 'mi-purple', 1, 1],
+  ['Xiaomi Redmi 13 128GB', 'Xiaomi', 'xiaomi', 7999, 8800, 'Black,Blue,Pink', '128GB,256GB', 'mi-sky', 0, 0],
+  ['Xiaomi Redmi 13C 128GB', 'Xiaomi', 'xiaomi', 5499, 6200, 'Black,Blue,Green', '128GB', 'mi-black', 0, 0],
+  ['Xiaomi POCO M6 128GB', 'Xiaomi', 'xiaomi', 5999, 6700, 'Black,Purple,Green', '128GB', 'mi-purple', 0, 0],
+  ['Xiaomi POCO M6 Pro 256GB', 'Xiaomi', 'xiaomi', 7499, 8300, 'Black,Purple,Blue', '256GB', 'mi-blue', 0, 0],
+  ['Xiaomi POCO M7 128GB', 'Xiaomi', 'xiaomi', 8299, 9100, 'Black,Green,Silver', '128GB,256GB', 'mi-green', 0, 1],
+  ['Xiaomi POCO M7 Pro 256GB', 'Xiaomi', 'xiaomi', 9499, 10500, 'Black,Purple,Green', '256GB', 'mi-yellow', 0, 1],
+  ['Xiaomi POCO X7 Pro 512GB', 'Xiaomi', 'xiaomi', 17999, 19500, 'Black,Yellow,Green', '256GB,512GB', 'mi-yellow', 0, 1],
+];
+// [name, brand, price, old_price, image, stock]
+const acc = [
+  ['شاشة حماية سيراميك iPhone 16 Pro', 'Z.STORE', 150, 200, 'prot-1', 80],
+  ['شاشة حماية خصوصية iPhone 15', 'Z.STORE', 180, 230, 'prot-2', 60],
+  ['شاشة حماية زجاج Galaxy S24 Ultra', 'Z.STORE', 200, 260, 'prot-3', 50],
+  ['شاشة حماية Redmi Note 14', 'Z.STORE', 100, 140, 'prot-4', 90],
+  ['جراب MagSafe شفاف iPhone 16 Pro', 'Z.STORE', 350, 450, 'case-clear', 40],
+  ['جراب جلد iPhone 15 Pro', 'Z.STORE', 400, 520, 'case-brown', 30],
+  ['جراب Armor ضد الصدمات Galaxy S24 Ultra', 'Z.STORE', 380, null, 'case-army', 30],
+  ['جراب سيليكون أسود iPhone 17', 'Z.STORE', 300, null, 'case-black', 45],
+  ['سماعة بلوتوث Earbuds Air', 'Soundcore', 1100, 1400, 'buds-white', 25],
+  ['سماعة رأس لاسلكية Over-Ear', 'Anker', 1800, 2200, 'head-black', 14],
+  ['سماعة سلكية Type-C', 'Z.STORE', 250, null, 'wired-white', 60],
+  ['سماعة رياضية Neckband', 'Soundcore', 650, 800, 'neck-black', 20],
+  ['شاحن 20W Type-C أصلي', 'Anker', 350, 420, 'chg-white', 70],
+  ['شاحن 65W GaN ثلاثي المنافذ', 'Anker', 750, 950, 'chg-black', 25],
+  ['كابل Type-C إلى Lightning 1 متر', 'Anker', 220, null, 'cable-blue', 80],
+  ['باور بانك 20000 mAh', 'Anker', 900, 1100, 'power-black', 22],
+  ['شاحن لاسلكي MagSafe 15W', 'Anker', 650, 800, 'wireless-white', 28],
+  ['ساعة ذكية Smart Watch Ultra', 'Z.STORE', 2200, 2800, 'watch-orange', 15],
+  ['ساعة ذكية Amoled Pro', 'Z.STORE', 1800, 2300, 'watch-black', 18],
+  ['ساعة ذكية Series 9', 'Z.STORE', 2500, 3100, 'watch-silver', 12],
+  ['ساعة ذكية للأطفال مع تتبع', 'Z.STORE', 700, 900, 'watch-green', 20],
+];
+
+const DESC = {
+  iphone: 'جهاز آيفون أصلي بضمان حقيقي. شاشة Super Retina ومعالج A-series سريع وكاميرا احترافية. الجهاز جديد بالكرتونة ويتم فحص رقم IMEI عند الشراء.',
+  samsung: 'جهاز سامسونج أصلي بضمان الوكيل. شاشة AMOLED بتردد عالٍ وأداء قوي وكاميرا متميزة وبطارية تدوم طوال اليوم.',
+  xiaomi: 'جهاز شاومي أصلي بضمان حقيقي. أداء قوي وشاشة AMOLED وشحن سريع بأفضل سعر في فئته.',
+  accessories: 'منتج أصلي مضمون من Z.STORE. الجودة عالية والسعر مناسب.',
+};
+
+async function sync(ctx) {
+  const { db, addDevices, move } = ctx;
+  const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
+  if (done) return;
+  const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
+  let imeiN = 359900000000000 + (Date.now() % 100000) * 10;
+  const exists = async name => !!(await db.get('SELECT 1 FROM products WHERE name=?', name));
+  for (const [name, brand, slug, price, old, colors, storages, image, featured, isNew] of phones) {
+    if (await exists(name)) continue;
+    const cost = Math.round(price * 0.9);
+    const r = await db.run('INSERT INTO products(name,brand,category_id,description,colors,storages,price,old_price,cost,stock,min_stock,warranty_months,`condition`,image,track_imei,featured,is_new,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)',
+      name, brand, cats[slug], DESC[slug], colors, storages, price, old, cost, 0, 1, 12, 'new', img(image), 1, featured, isNew);
+    const pid = r.insertId, n = 3;
+    await addDevices(pid, Array.from({ length: n }, () => String(imeiN++)), cost, colors.split(',')[0], storages.split(',')[0], null, null, 'catalog');
+  }
+  for (const [name, brand, price, old, image, stock] of acc) {
+    if (await exists(name)) continue;
+    const r = await db.run('INSERT INTO products(name,brand,category_id,description,price,old_price,cost,stock,min_stock,warranty_months,`condition`,image,track_imei,featured,is_new,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)',
+      name, brand, cats.accessories, DESC.accessories, price, old, Math.round(price * 0.6), stock, 5, 6, 'new', img(image), 0, 0, 0);
+    await move(r.insertId, 'in', stock, 'catalog', 'رصيد افتتاحي', null);
+  }
+  // banners: hero slider, offers, promos
+  await db.run('DELETE FROM banners');
+  const B = [
+    ['hero', 'Z.STORE', 'أفضل المنتجات وأحدث الموبايلات', ban('hero1'), '/c/iphone', 'تسوق الآن', 0],
+    ['hero', 'iPhone 17 وصل', 'أحدث أجهزة آبل بضمان رسمي وأفضل سعر', ban('hero2'), '/c/iphone', 'تسوق الآن', 1],
+    ['hero', 'اكتشف عالم سامسونج', 'Galaxy S24 وسلسلة Z Flip و Z Fold بأسعار خاصة', ban('hero3'), '/c/samsung', 'تسوق الآن', 2],
+    ['offer', 'عروض آيفون الحصرية', 'خصومات على iPhone 15 و iPhone 14 مع ضمان حقيقي وتقسيط متاح.', ban('offer1'), '/c/iphone', 'شاهد العرض', 0],
+    ['offer', 'عروض سامسونج', 'وفّر على Galaxy S24 وسلسلة A مع هدايا مجانية عند الشراء.', ban('offer2'), '/c/samsung', 'شاهد العرض', 1],
+    ['offer', 'عروض الإكسسوارات', 'اشترِ جهازاً واحصل على خصم على الجراب والشاحن والسماعة.', ban('offer3'), '/c/accessories', 'شاهد العرض', 2],
+    ['promo', 'صيانة بضمان', 'تابع حالة جهازك أونلاين', null, '/repair', null, 0],
+  ];
+  for (const [kind, title, subtitle, image, link, bt, sort] of B) await db.run('INSERT INTO banners(kind,title,subtitle,image,link,button_text,sort,active) VALUES(?,?,?,?,?,?,?,1)', kind, title, subtitle, image, link, bt, sort);
+  // CMS pages
+  const pages = [
+    ['about', 'من نحن', 'Z.STORE متجر متخصص في الموبايلات والإلكترونيات والإكسسوارات وخدمات الصيانة.\nنقدّم أجهزة أصلية بضمان حقيقي وأسعار مناسبة، مع فريق صيانة متخصص وخدمة عملاء سريعة.\nنحرص على أن تحصل على الجهاز المناسب لك بأفضل سعر وأعلى جودة، ونتابع معك حتى بعد البيع.'],
+    ['warranty', 'سياسة الضمان', 'نقدم ضماناً على جميع الأجهزة حسب المدة المحددة في صفحة كل منتج.\nيبدأ الضمان من تاريخ الفاتورة ويمكن التحقق منه برقم IMEI من صفحة فحص الضمان.\nلا يشمل الضمان الكسر أو السوائل أو سوء الاستخدام.'],
+    ['shipping', 'الشحن والتوصيل', 'نوفر التوصيل لجميع المحافظات.\nيتم تأكيد الطلب هاتفياً قبل الشحن، ويمكنك الدفع عند الاستلام أو عبر المحافظ الإلكترونية.\nمدة التوصيل من 1 إلى 3 أيام عمل حسب المنطقة.'],
+    ['returns', 'الاستبدال والاسترجاع', 'يمكنك استبدال أو استرجاع المنتج خلال 14 يوماً من الاستلام بشرط أن يكون بحالته الأصلية وبالكرتونة والملحقات.\nالأجهزة التي تم تفعيلها تخضع لفحص فني قبل الاستبدال.\nللاستفسار تواصل معنا عبر واتساب أو الهاتف.'],
+  ];
+  for (const [slug, title, content] of pages) await db.run('INSERT INTO pages(slug,title,content,active) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE title=VALUES(title), content=VALUES(content), active=1', slug, title, content);
+  await db.run("UPDATE settings SET v=? WHERE k='address'", 'دلجمون، المنوفية، مصر');
+  await db.run("UPDATE branches SET address=?, name=? WHERE id=(SELECT id FROM (SELECT MIN(id) id FROM branches) t)", 'دلجمون، المنوفية', 'الفرع الرئيسي');
+  await db.run("INSERT INTO settings(k,v) VALUES('catalog_v2',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+}
+module.exports = { sync };

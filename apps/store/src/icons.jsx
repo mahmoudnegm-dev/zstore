@@ -27,6 +27,11 @@ const P = {
   clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2',
   menu: 'M3 6h18M3 12h18M3 18h18',
   x: 'M18 6L6 18M6 6l12 12',
+  facebook: 'M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
+  chevron: 'M6 9l6 6 6-6',
+  arrowl: 'M15 18l-6-6 6-6',
+  arrowr: 'M9 18l6-6-6-6',
   key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zM11.4 11.6L15.5 7.5m0 0l3 3L22 7l-3-3',
 };
 export default function Icon({ n, size = 18 }) {
