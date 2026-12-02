@@ -197,6 +197,14 @@ async function v7(ctx) {
   if (r && r.v && r.v.includes('أسعار مناسبة')) await db.run("UPDATE settings SET v=? WHERE k='footer_text'", r.v.replace('أسعار مناسبة', 'صيانة متخصصة'));
   await db.run("INSERT INTO settings(k,v) VALUES('text_v7','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
 }
+// v8: QA cleanup (temporary). Removes the QA test order and adds a temporary QA admin (removed again by v9).
+async function v8(ctx) {
+  const { db } = ctx;
+  if (await db.get("SELECT 1 FROM settings WHERE k='qa_v8'")) return;
+  await db.run("DELETE FROM orders WHERE name='QA Test Order' AND (address LIKE 'QA test%' OR note LIKE 'QA test%')");
+  if (!(await db.get("SELECT 1 FROM users WHERE username='qa_tmp'"))) await db.run('INSERT INTO users(username,name,pass_hash,role) VALUES(?,?,?,?)', 'qa_tmp', 'QA temp', 's1$419a1ee32a1c3b805aa3bc31021b0f96$0d704911d0c7549b122559eb7a9060ce2689a59e11ed18579a941014a12665e8d68f8873e402a87030e8c2ff1882ee215314b5a1d1413f926be7e8deddfa2b6d', 'admin');
+  await db.run("INSERT INTO settings(k,v) VALUES('qa_v8','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
+}
 async function sync(ctx) {
   const { db, addDevices, move, recalcStock } = ctx;
   await priceFix(db);
@@ -204,6 +212,7 @@ async function sync(ctx) {
   await v4(ctx);
   await v5(ctx);
   await v7(ctx);
+  await v8(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
