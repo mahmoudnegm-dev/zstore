@@ -11,6 +11,12 @@ const REAL = {
   30004: { main: 'a-ip16pro-hero', colors: {}, gallery: [] },
   2: { main: 'a-ip16-hero', colors: {}, gallery: [] },
   30009: { main: 'a-ip15-hero', colors: {}, gallery: [] },
+  60003: { main: 's-s25u', colors: {}, gallery: [] },
+  60004: { main: 's-s25', colors: {}, gallery: [] },
+  4: { main: 's-s24u', colors: {}, gallery: [] },
+  30019: { main: 's-a55-ice', colors: { 'awesome iceblue': 's-a55-ice', iceblue: 's-a55-ice', 'ice blue': 's-a55-ice', blue: 's-a55-ice', 'awesome lilac': 's-a55-lilac', lilac: 's-a55-lilac', purple: 's-a55-lilac', 'awesome lemon': 's-a55-lemon', lemon: 's-a55-lemon', yellow: 's-a55-lemon' }, gallery: [] },
+  30027: { main: 's-fold4-gray', colors: { graygreen: 's-fold4-gray', gray: 's-fold4-gray', green: 's-fold4-gray', beige: 's-fold4-beige', cream: 's-fold4-beige', 'phantom black': 's-fold4-black', black: 's-fold4-black' }, gallery: [] },
+  30025: { main: 's-flip4-graphite', colors: { graphite: 's-flip4-graphite', black: 's-flip4-graphite', blue: 's-flip4-blue', 'bora purple': 's-flip4-purple', purple: 's-flip4-purple', 'pink gold': 's-flip4-pink', pink: 's-flip4-pink' }, gallery: [] },
   60006: { main: 's-fold7-navy', colors: { 'blue shadow': 's-fold7-navy', blue: 's-fold7-navy', 'silver shadow': 's-fold7-silver', silver: 's-fold7-silver', jetblack: 's-fold7-black', black: 's-fold7-black', mint: 's-fold7-mint' }, gallery: [] },
   60007: { main: 's-flip7-blue', colors: { 'blue shadow': 's-flip7-blue', blue: 's-flip7-blue', jetblack: 's-flip7-black', black: 's-flip7-black', coralred: 's-flip7-coral', coral: 's-flip7-coral', mint: 's-flip7-mint' }, gallery: [] },
 };

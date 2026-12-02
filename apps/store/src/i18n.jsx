@@ -176,8 +176,7 @@ export const STR_EN = {
   'الفرع الرئيسي': 'Main Branch',
   'ضمان على الأجهزة حسب المدة المحددة لكل منتج، ولا يشمل سوء الاستخدام.': 'Warranty on devices for the period stated per product; misuse is not covered.',
   'نستقبل أجهزتك للصيانة ونتابع الحالة معك خطوة بخطوة.': 'We take in your devices for repair and track the status with you step by step.',
-  'أجهزة أصلية · ضمان حقيقي · صيانة متخصصة': 'Original devices · Real warranty · Fair prices',
-  'أجهزة أصلية · ضمان حقيقي · أسعار مناسبة': 'Original devices · Real warranty · Fair prices',
+  'أجهزة أصلية · ضمان حقيقي · صيانة متخصصة': 'Original devices · Real warranty · Specialized repair',
   'كاش': 'Cash', 'فودافون كاش': 'Vodafone Cash', 'إنستا باي': 'InstaPay', 'فيزا': 'Visa', 'تقسيط': 'Installments',
   'أفضل المنتجات وأحدث الموبايلات': 'The best products and the latest phones',
   'iPhone 17 وصل': 'iPhone 17 has arrived',
@@ -195,7 +194,7 @@ export const STR_EN = {
 };
 
 export const PAGES_EN = {
-  about: { title: 'About Us', content: 'Z.STORE is a store specialized in mobiles, electronics, and accessories.\nWe offer genuine devices with a real warranty at fair prices, with fast customer service.\nWe make sure you get the right device at the best price and quality, and we follow up with you after the sale.' },
+  about: { title: 'About Us', content: 'Z.STORE is a store specialized in mobiles, electronics, accessories and repair services.\nWe offer genuine devices with a real warranty at fair prices, with a specialized repair team and fast customer service.\nWe make sure you get the right device at the best price and quality, and we follow up with you after the sale.' },
   warranty: { title: 'Warranty Policy', content: 'We provide a warranty on all devices for the period stated on each product page.\nThe warranty starts from the invoice date and can be verified by IMEI on the warranty check page.\nThe warranty does not cover breakage, liquids or misuse.' },
   shipping: { title: 'Shipping & Delivery', content: 'We deliver to all governorates.\nOrders are confirmed by phone before shipping; you can pay on delivery or via e-wallets.\nDelivery takes 1 to 3 business days depending on the area.' },
   returns: { title: 'Exchange & Returns', content: 'You can exchange or return a product within 14 days of delivery, provided it is in its original condition with the box and accessories.\nActivated devices undergo a technical inspection before exchange.\nFor questions, contact us via WhatsApp or phone.' },

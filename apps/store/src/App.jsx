@@ -170,6 +170,7 @@ function Shop() {
           <Route path="/products" element={<Products />} />
           <Route path="/product/:id" element={<Product />} />
           <Route path="/cart" element={<Cart />} />
+          <Route path="/repair" element={<Repair />} />
           <Route path="/warranty" element={<Warranty />} />
           <Route path="/offers" element={<OffersPage />} />
           <Route path="/contact" element={<ContactPage />} />
@@ -229,6 +230,7 @@ function Header() {
             </div>
           ))}
           <NavLink to="/offers">{t('nav_offers')}</NavLink>
+          <NavLink to="/repair">{t('nav_repair')}</NavLink>
           <NavLink to="/warranty">{t('nav_warranty')}</NavLink>
           <NavLink to="/contact">{t('nav_contact')}</NavLink>
         </nav>
@@ -251,7 +253,7 @@ function Header() {
             {(menus[c.slug] || []).map(s => <Link key={s.key} to={`/c/${c.slug}#${s.key}`}>{pseries(s.name)}</Link>)}
           </details>
         ))}
-        <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink>
+        <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/repair">{t('nav_repair')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink>
         <div style={{ marginTop: 14 }}><LangToggle /></div>
       </div>
     </header>
@@ -274,7 +276,7 @@ function Footer() {
       <div className="brand"><Logo light /></div>
       <p className="tl">{tr(settings.footer_text || settings.tagline)}</p>
       <div className="cols">
-        <div><h4>{t('quick_links')}</h4><Link to="/">{t('nav_home')}</Link><Link to="/offers">{t('nav_offers')}</Link><Link to="/warranty">{t('warranty_title')}</Link><Link to="/contact">{t('nav_contact')}</Link>{pages.map(p => <PageLink key={p.slug} p={p} />)}</div>
+        <div><h4>{t('quick_links')}</h4><Link to="/">{t('nav_home')}</Link><Link to="/offers">{t('nav_offers')}</Link><Link to="/repair">{t('nav_repair')}</Link><Link to="/warranty">{t('warranty_title')}</Link><Link to="/contact">{t('nav_contact')}</Link>{pages.map(p => <PageLink key={p.slug} p={p} />)}</div>
         <div><h4>{t('sections')}</h4>{cats.map(c => <Link key={c.id} to={`/c/${c.slug}`}>{pcat(c)}</Link>)}</div>
         <div className="contact"><h4>{t('nav_contact')}</h4>{settings.phone && <div>📞 <bdi>{settings.phone}</bdi></div>}{settings.address && <div>📍 {tr(settings.address)}</div>}{settings.hours && <div>🕒 {tr(settings.hours)}</div>}</div>
       </div>
@@ -670,6 +672,39 @@ function Page() {
   if (err) return <div className="container sx"><h2>{err}</h2></div>;
   const content = p && !ar && PAGES_EN[slug] ? PAGES_EN[slug] : p;
   return <Loader s={p}>{p && <article className="container sx card" style={{ padding: 28 }}><h1 style={{ marginTop: 0 }}>{content.title}</h1><div className="prose">{content.content}</div></article>}</Loader>;
+}
+
+function Repair() {
+  const { settings, tr } = useShop();
+  const { t } = useLang();
+  const [tq, setTq] = useState({ code: '', phone: '' });
+  const [res, setRes] = useState(null);
+  const [err, setErr] = useState('');
+  const [f, setF] = useState({ name: '', phone: '', body: '' });
+  const [sent, setSent] = useState(false);
+  const track = async e => { e.preventDefault(); setErr(''); setRes(null); try { setRes(await api('/repairs/track', { method: 'POST', body: tq })); } catch (x) { setErr(x.message); } };
+  const send = async e => { e.preventDefault(); setErr(''); try { await api('/contact', { method: 'POST', body: { ...f, kind: 'repair' } }); setSent(true); } catch (x) { setErr(x.message); } };
+  return (
+    <div className="container sx">
+      <h2>{t('repair_title')}</h2><p className="muted">{tr(settings.repair_info)}</p>
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))' }}>
+        <form className="card form" onSubmit={track}><h3 style={{ margin: 0 }}>{t('track_title')}</h3>
+          <input className="input" placeholder={t('code_ph')} dir="ltr" value={tq.code} onChange={e => setTq({ ...tq, code: e.target.value })} required />
+          <input className="input" placeholder={t('phone_ph')} dir="ltr" value={tq.phone} onChange={e => setTq({ ...tq, phone: e.target.value })} required />
+          <button className="btn">{t('track')}</button>
+          {res && <div className="card" style={{ padding: 14 }}><b>{res.device}</b><br /><span className={'badge ' + (res.status === 'ready' || res.status === 'delivered' ? 'ok' : 'warn')}>{t('rs_' + res.status)}</span><div className="muted" style={{ marginTop: 6 }}>{t('last_update')}: {res.updated_at}</div>{res.price > 0 && <div>{t('cost')}: {fmtMoney(res.price)} · {t('paid')}: {fmtMoney(res.paid)}</div>}</div>}
+        </form>
+        <form className="card form" onSubmit={send}><h3 style={{ margin: 0 }}>{t('request_repair')}</h3>
+          {sent ? <div className="badge ok">{t('req_sent')}</div> : <>
+            <input className="input" placeholder={t('name')} required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
+            <input className="input" placeholder={t('phone')} dir="ltr" required value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} />
+            <textarea className="input" rows={3} placeholder={t('device_ph')} required value={f.body} onChange={e => setF({ ...f, body: e.target.value })} />
+            <button className="btn">{t('send_request')}</button></>}
+        </form>
+      </div>
+      {err && <p className="err">{err}</p>}
+    </div>
+  );
 }
 
 function Warranty() {
