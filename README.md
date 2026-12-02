@@ -27,6 +27,8 @@ Admin dashboard · Customer storefront · REST API · MySQL
 
 Demo accounts for the dashboard are available to the store owner on request (seeded demo data). Hosted on Vercel + TiDB Cloud free tiers, so first load can take a few seconds while the function wakes.
 
+The storefront follows the shop's own design (light theme, blue buttons, red heading underlines, black series panels, dark footer) with a full catalog of phones (iPhone, Samsung, Xiaomi) and accessories loaded from `server/catalog.js`.
+
 ## Why this project
 
 Most "shop" demos are a static storefront with hard-coded products. Z.STORE treats the shop as a real business: stock moves, serial numbers, credit sales, supplier balances, repairs, profit and an audit trail are all modelled, enforced in transactions, and covered by end-to-end tests.

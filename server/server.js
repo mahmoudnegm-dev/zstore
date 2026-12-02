@@ -736,7 +736,6 @@ pub.post('/warranty/check', limit(20, 3600e3), h(async (req, res) => {
   const end = new Date(r.created_at.replace(' ', 'T')); end.setMonth(end.getMonth() + (r.warranty_months || 0));
   res.json({ name: r.name, imei: r.imei, sold_at: r.created_at.slice(0, 10), warranty_months: r.warranty_months, ends_at: end.toLocaleDateString('sv-SE'), active: end >= new Date() });
 }));
-pub.post('/catalog-sync', h(async (req, res) => { await require('./catalog.js').sync({ db, addDevices, move }); res.json({ done: !!(await db.get("SELECT 1 FROM settings WHERE k='catalog_v2'")), products: (await db.get('SELECT COUNT(*) n FROM products')).n }); }));
 app.use('/api/public', pub);
 
 app.use('/api', async (req, res) => res.status(404).json({ error: 'غير موجود' }));
