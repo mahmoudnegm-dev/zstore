@@ -36,5 +36,11 @@ Source: product images on https://www.mi.com/global/product/{xiaomi-15, xiaomi-1
 ## Processing
 The files in `apps/store/public/real/cut/` are the sources above with the background removed (rembg/u2net) and cropped to the phone, so every card has the same look. Apple's license asks for unaltered use; this is only acceptable for the non-commercial portfolio demo. Replace everything with shop-owned photos before commercial use.
 
-## Models without a real photo (still generated renders)
-Galaxy S24 Plus, Z Fold 5, Z Flip 5, iPhone 15 Pro Max, POCO M6, POCO M6 Pro, and all accessories. (A56 comes from the Samsung press kit, POCO M7 Pro from mi.com.)
+## Added in the last pass
+- Apple Newsroom (cut-outs, demo only): i14 (iPhone 14 and 14 Plus, Sep 2022), i14pm (iPhone 14 Pro, Sep 2022), i13 (iPhone 13, Sep 2021), i13pro (iPhone 13 Pro, Sep 2021), i11 (iPhone 11 family, Sep 2019), i15pro (iPhone 15 Pro color lineup, Sep 2023; used for 15 Pro and 15 Pro Max). iPhone 16 Plus reuses the iPhone 16 image, 16 Pro 256GB reuses the 16 Pro image.
+- Samsung Mobile Press media assets: s-s24, s-s24p, s-s23, s-s24fe, s-a35, s-fold5-blue, s-flip5-mint (galaxy-s24, galaxy-s24-plus, galaxy-s23, galaxy-s24-fe, galaxy-a35-5g, galaxy-z-fold5, galaxy-z-flip5).
+- Samsung Newsroom (Brazil), April and September 2023 launch articles: s-m54, s-m34.
+- Xiaomi global product pages: x-m6 (poco-m6), x-m6p (poco-m6-pro), x-xiaomi-14t (xiaomi-14t).
+
+## Still generated renders
+Galaxy A15 (no clean official image found) and all accessories (cases, chargers, cables, watches, earbuds, screen protectors). These are original illustrations drawn for this project and look like the real product type. Replace with real photos of the stock before launch.
