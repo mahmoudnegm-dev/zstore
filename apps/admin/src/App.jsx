@@ -43,7 +43,7 @@ function Login({ onLogin }) {
   const submit = async e => { e.preventDefault(); setBusy(true); setErr(''); try { onLogin(await api('/auth/login', { method: 'POST', body: f })); } catch (x) { setErr(x.message); } finally { setBusy(false); } };
   return (
     <div className="login"><form className="card" onSubmit={submit}>
-      <div className="logo" style={{ justifyContent: 'center' }}><span className="mark">Z</span><span><b>Z</b>.STORE</span></div>
+      <div className="logo" style={{ justifyContent: 'center' }}><span className="wordmark"><b>Z</b>.STORE</span></div>
       <p className="muted" style={{ textAlign: 'center', margin: 0 }}>لوحة تحكم الإدارة</p>
       <input className="input" placeholder="اسم المستخدم" autoComplete="username" dir="ltr" value={f.username} onChange={e => setF({ ...f, username: e.target.value })} required autoFocus />
       <input className="input" type="password" placeholder="كلمة المرور" autoComplete="current-password" dir="ltr" value={f.password} onChange={e => setF({ ...f, password: e.target.value })} required />
@@ -68,7 +68,7 @@ function Shell({ me, onLogout }) {
     <div className="shell">
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
       <aside className={'side' + (open ? ' open' : '')}>
-        <div className="logo"><span className="mark">Z</span><span><b>Z</b>.STORE</span></div>
+        <div className="logo"><span className="wordmark"><b>Z</b>.STORE</span></div>
         {groups.map(g => <React.Fragment key={g}>{g !== 'main' && <div className="grp">{g}</div>}{items.filter(n => n[4] === g).map(n => <NavLink key={n[0]} to={'/' + n[0]} end={n[0] === ''}><span><Icon n={n[2]} /></span>{n[1]}</NavLink>)}</React.Fragment>)}
       </aside>
       <div className="main">
