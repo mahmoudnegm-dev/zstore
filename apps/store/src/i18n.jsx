@@ -22,7 +22,7 @@ export function LangProvider({ children }) {
 
 export const DICT = {
   ar: {
-    nav_home: 'الرئيسية', nav_offers: 'العروض', nav_repair: 'الصيانة', nav_warranty: 'الضمان', nav_contact: 'تواصل معنا',
+    search: 'بحث', nav_home: 'الرئيسية', nav_offers: 'العروض', nav_repair: 'الصيانة', nav_warranty: 'الضمان', nav_contact: 'تواصل معنا',
     nav_products: 'المنتجات', menu: 'القائمة', search_ph: 'ابحث عن منتج...', order_now: 'اطلب الآن', cart: 'السلة',
     all_products: 'كل المنتجات', view_all: 'عرض كل المنتجات', offers: 'العروض', deals: 'أقوى التخفيضات', latest: 'وصل حديثاً',
     about_more: 'اكتشف المزيد', location_title: 'موقعنا في دلجمون', contact_title: 'تواصل معنا',
@@ -62,7 +62,7 @@ export const DICT = {
     rs_ready: 'جاهز للتسليم', rs_delivered: 'تم التسليم', rs_cancelled: 'ملغي',
   },
   en: {
-    nav_home: 'Home', nav_offers: 'Offers', nav_repair: 'Repair', nav_warranty: 'Warranty', nav_contact: 'Contact',
+    search: 'Search', nav_home: 'Home', nav_offers: 'Offers', nav_repair: 'Repair', nav_warranty: 'Warranty', nav_contact: 'Contact',
     nav_products: 'Products', menu: 'Menu', search_ph: 'Search for a product...', order_now: 'Order Now', cart: 'Cart',
     all_products: 'All Products', view_all: 'View all products', offers: 'Offers', deals: 'Top Deals', latest: 'Just Arrived',
     about_more: 'Learn more', location_title: 'Our location in Delgemoun', contact_title: 'Contact Us',

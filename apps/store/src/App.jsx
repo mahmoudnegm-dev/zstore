@@ -75,27 +75,61 @@ function groupSeries(items, slug) {
   return slug === 'accessories' ? arr : arr.sort((a, b) => num(b) - num(a) || a.name.localeCompare(b.name));
 }
 
-// Auto-scrolling, pause-on-hover horizontal carousel with arrows.
-function Carousel({ children, label, speed = 3400 }) {
+// Continuous marquee glide (left to right) that stops instantly on hover/touch and resumes on leave.
+function Carousel({ children, label, speed = 40 }) {
   const ref = useRef(null);
-  const pause = useRef(false);
+  const paused = useRef(false);
+  const resumeT = useRef(null);
+  const [loop, setLoop] = useState(false);
+  const kids = React.Children.toArray(children);
+  const n = kids.length;
   useEffect(() => {
     const el = ref.current; if (!el) return;
-    const tm = setInterval(() => {
-      if (pause.current || !el.isConnected) return;
-      const max = el.scrollWidth - el.clientWidth;
-      if (max <= 8) return;
-      if (el.scrollLeft >= max - 24) el.scrollTo({ left: 0, behavior: 'smooth' });
-      else el.scrollBy({ left: Math.min(232, el.clientWidth * 0.55), behavior: 'smooth' });
-    }, speed);
-    return () => clearInterval(tm);
-  }, [speed]);
-  const by = d => { const el = ref.current; if (el) el.scrollBy({ left: d * Math.max(232, el.clientWidth * 0.55), behavior: 'smooth' }); };
+    const measure = () => {
+      const one = el.querySelector('[data-set="a"]');
+      setLoop(!!one && one.scrollWidth > el.clientWidth + 8);
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro && ro.observe(el);
+    window.addEventListener('resize', measure);
+    return () => { ro && ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, [n]);
+  useEffect(() => {
+    const el = ref.current; if (!el || !loop) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const setA = el.querySelector('[data-set="a"]');
+    const half = () => setA.offsetWidth + parseFloat(getComputedStyle(el).columnGap || 18);
+    let pos = half(); el.scrollLeft = pos;
+    let last = performance.now(), raf;
+    const tick = now => {
+      const dt = Math.min(now - last, 64); last = now;
+      const h = half();
+      if (paused.current) { pos = el.scrollLeft; }
+      else {
+        pos -= speed * dt / 1000;
+        if (pos <= 0) pos += h; else if (pos >= h * 2) pos -= h;
+        el.scrollLeft = pos;
+      }
+      if (paused.current && (el.scrollLeft <= 0 || el.scrollLeft >= h * 2 - el.clientWidth)) { pos = el.scrollLeft <= 0 ? h : el.scrollLeft - h; el.scrollLeft = pos; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [loop, speed, n]);
+  const hold = () => { clearTimeout(resumeT.current); paused.current = true; };
+  const release = (delay = 0) => { clearTimeout(resumeT.current); resumeT.current = setTimeout(() => { paused.current = false; }, delay); };
+  useEffect(() => () => clearTimeout(resumeT.current), []);
+  const by = d => { const el = ref.current; if (el) { hold(); el.scrollBy({ left: d * Math.max(232, el.clientWidth * 0.55), behavior: 'smooth' }); release(2500); } };
   return (
-    <div className="car" onMouseEnter={() => (pause.current = true)} onMouseLeave={() => (pause.current = false)}
-      onTouchStart={() => (pause.current = true)} onTouchEnd={() => setTimeout(() => (pause.current = false), 4000)}>
+    <div className={'car' + (loop ? ' marquee' : '')} onMouseEnter={hold} onMouseLeave={() => release(0)}
+      onTouchStart={hold} onTouchEnd={() => release(2500)} onFocus={hold} onBlur={() => release(0)}>
       <button className="carr prev" onClick={() => by(-1)} aria-label="Previous"><Icon n="arrowl" /></button>
-      <div className="track" ref={ref} role="list" aria-label={label}>{children}</div>
+      <div className="track" ref={ref} role="list" aria-label={label}>
+        <div className="set" data-set="a">{kids}</div>
+        {loop && <div className="set" data-set="b" aria-hidden="true">{kids}</div>}
+        {loop && <div className="set" data-set="c" aria-hidden="true">{kids}</div>}
+      </div>
       <button className="carr next" onClick={() => by(1)} aria-label="Next"><Icon n="arrowr" /></button>
     </div>
   );
@@ -140,7 +174,6 @@ function Shop() {
           <Route path="/products" element={<Products />} />
           <Route path="/product/:id" element={<Product />} />
           <Route path="/cart" element={<Cart />} />
-          <Route path="/repair" element={<Repair />} />
           <Route path="/warranty" element={<Warranty />} />
           <Route path="/offers" element={<OffersPage />} />
           <Route path="/contact" element={<ContactPage />} />
@@ -176,10 +209,14 @@ function Header() {
   const { t } = useLang();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
+  const [sOpen, setSOpen] = useState(false);
+  const sRef = useRef(null);
   const nav = useNavigate();
   const { pathname } = useLocation();
   const menus = useSeriesMenu(cats);
-  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => { setOpen(false); setSOpen(false); }, [pathname]);
+  useEffect(() => { if (sOpen) sRef.current?.focus(); }, [sOpen]);
+  useEffect(() => { if (!sOpen) return; const k = e => e.key === 'Escape' && setSOpen(false); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [sOpen]);
   const brands = BRAND_ORDER.map(s => cats.find(c => c.slug === s)).filter(Boolean);
   const wa = waLink(settings, t('wa_order_product'));
   return (
@@ -196,19 +233,19 @@ function Header() {
             </div>
           ))}
           <NavLink to="/offers">{t('nav_offers')}</NavLink>
-          <NavLink to="/repair">{t('nav_repair')}</NavLink>
           <NavLink to="/warranty">{t('nav_warranty')}</NavLink>
           <NavLink to="/contact">{t('nav_contact')}</NavLink>
         </nav>
         <div className="hactions">
-          <form className="search" onSubmit={e => { e.preventDefault(); nav(`/products?q=${encodeURIComponent(q)}`); }}>
-            <input className="input" placeholder={t('search_ph')} value={q} onChange={e => setQ(e.target.value)} aria-label="Search" />
-          </form>
+          <button className="btn ghost sm search-btn" onClick={() => setSOpen(o => !o)} aria-label={t('search')} aria-expanded={sOpen}><Icon n={sOpen ? 'x' : 'search'} size={18} /></button>
           <LangToggle />
           <Link to="/cart" className="btn ghost cart-btn" aria-label={t('cart')}><Icon n="cart" />{cart.count > 0 && <span className="count">{cart.count}</span>}</Link>
           {wa && <a className="btn sm ord-now" href={wa} target="_blank" rel="noreferrer">{t('order_now')}</a>}
         </div>
       </div>
+      {sOpen && <form className="search-pop" onSubmit={e => { e.preventDefault(); nav(`/products?q=${encodeURIComponent(q)}`); setSOpen(false); }}>
+        <div className="container"><Icon n="search" size={18} /><input ref={sRef} className="input" placeholder={t('search_ph')} value={q} onChange={e => setQ(e.target.value)} aria-label={t('search')} /><button className="btn sm">{t('search')}</button></div>
+      </form>}
       <div className={'mnav' + (open ? ' open' : '')}>
         <h3>{t('menu')}</h3>
         <NavLink to="/" end>{t('nav_home')}</NavLink>
@@ -218,7 +255,7 @@ function Header() {
             {(menus[c.slug] || []).map(s => <Link key={s.key} to={`/c/${c.slug}#${s.key}`}>{pseries(s.name)}</Link>)}
           </details>
         ))}
-        <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/repair">{t('nav_repair')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink>
+        <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink>
         <div style={{ marginTop: 14 }}><LangToggle /></div>
       </div>
     </header>
@@ -241,7 +278,7 @@ function Footer() {
       <div className="brand">Z.STORE</div>
       <p className="tl">{tr(settings.footer_text || settings.tagline)}</p>
       <div className="cols">
-        <div><h4>{t('quick_links')}</h4><Link to="/">{t('nav_home')}</Link><Link to="/offers">{t('nav_offers')}</Link><Link to="/repair">{t('nav_repair')}</Link><Link to="/warranty">{t('warranty_title')}</Link><Link to="/contact">{t('nav_contact')}</Link>{pages.map(p => <PageLink key={p.slug} p={p} />)}</div>
+        <div><h4>{t('quick_links')}</h4><Link to="/">{t('nav_home')}</Link><Link to="/offers">{t('nav_offers')}</Link><Link to="/warranty">{t('warranty_title')}</Link><Link to="/contact">{t('nav_contact')}</Link>{pages.map(p => <PageLink key={p.slug} p={p} />)}</div>
         <div><h4>{t('sections')}</h4>{cats.map(c => <Link key={c.id} to={`/c/${c.slug}`}>{pcat(c)}</Link>)}</div>
         <div className="contact"><h4>{t('nav_contact')}</h4>{settings.phone && <div>📞 <bdi>{settings.phone}</bdi></div>}{settings.address && <div>📍 {tr(settings.address)}</div>}{settings.hours && <div>🕒 {tr(settings.hours)}</div>}</div>
       </div>
@@ -401,7 +438,7 @@ function Home() {
         <h2 className="title">Z.STORE</h2>
         <div className="about">
           <div><p>{aboutPage ? aboutPage.content : settings.tagline}</p><Link className="btn" to="/page/about">{t('about_more')}</Link></div>
-          <div className="pic" style={{ backgroundImage: `url(${d.hero[0]?.image || ''})` }} />
+          <div className="pic vid"><video src="/videos/about.mp4" poster="/banners/about-poster.jpg" autoPlay muted loop playsInline preload="metadata" aria-label="Z.STORE" /></div>
         </div></div></section>
       {d.offers.length > 0 && <section className="sec alt" id="offers"><div className="container"><h2 className="title">{t('offers')}</h2><OfferCards offers={d.offers} /></div></section>}
       {d.newest.length > 0 && <section className="sec" id="newest"><div className="container"><h2 className="title">{t('latest')}</h2>
@@ -632,39 +669,6 @@ function Page() {
   if (err) return <div className="container sx"><h2>{err}</h2></div>;
   const content = p && !ar && PAGES_EN[slug] ? PAGES_EN[slug] : p;
   return <Loader s={p}>{p && <article className="container sx card" style={{ padding: 28 }}><h1 style={{ marginTop: 0 }}>{content.title}</h1><div className="prose">{content.content}</div></article>}</Loader>;
-}
-
-function Repair() {
-  const { settings, tr } = useShop();
-  const { t } = useLang();
-  const [tq, setTq] = useState({ code: '', phone: '' });
-  const [res, setRes] = useState(null);
-  const [err, setErr] = useState('');
-  const [f, setF] = useState({ name: '', phone: '', body: '' });
-  const [sent, setSent] = useState(false);
-  const track = async e => { e.preventDefault(); setErr(''); setRes(null); try { setRes(await api('/repairs/track', { method: 'POST', body: tq })); } catch (x) { setErr(x.message); } };
-  const send = async e => { e.preventDefault(); setErr(''); try { await api('/contact', { method: 'POST', body: { ...f, kind: 'repair' } }); setSent(true); } catch (x) { setErr(x.message); } };
-  return (
-    <div className="container sx">
-      <h2>{t('repair_title')}</h2><p className="muted">{tr(settings.repair_info)}</p>
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))' }}>
-        <form className="card form" onSubmit={track}><h3 style={{ margin: 0 }}>{t('track_title')}</h3>
-          <input className="input" placeholder={t('code_ph')} dir="ltr" value={tq.code} onChange={e => setTq({ ...tq, code: e.target.value })} required />
-          <input className="input" placeholder={t('phone_ph')} dir="ltr" value={tq.phone} onChange={e => setTq({ ...tq, phone: e.target.value })} required />
-          <button className="btn">{t('track')}</button>
-          {res && <div className="card" style={{ padding: 14 }}><b>{res.device}</b><br /><span className={'badge ' + (res.status === 'ready' || res.status === 'delivered' ? 'ok' : 'warn')}>{t('rs_' + res.status)}</span><div className="muted" style={{ marginTop: 6 }}>{t('last_update')}: {res.updated_at}</div>{res.price > 0 && <div>{t('cost')}: {fmtMoney(res.price)} · {t('paid')}: {fmtMoney(res.paid)}</div>}</div>}
-        </form>
-        <form className="card form" onSubmit={send}><h3 style={{ margin: 0 }}>{t('request_repair')}</h3>
-          {sent ? <div className="badge ok">{t('req_sent')}</div> : <>
-            <input className="input" placeholder={t('name')} required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
-            <input className="input" placeholder={t('phone')} dir="ltr" required value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} />
-            <textarea className="input" rows={3} placeholder={t('device_ph')} required value={f.body} onChange={e => setF({ ...f, body: e.target.value })} />
-            <button className="btn">{t('send_request')}</button></>}
-        </form>
-      </div>
-      {err && <p className="err">{err}</p>}
-    </div>
-  );
 }
 
 function Warranty() {
