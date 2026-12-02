@@ -1,6 +1,6 @@
 # Image sources
 
-> **Portfolio demo only.** The real product photos below are used for a non-commercial portfolio demo of Z.STORE (owner approved this use on 2 Dec 2026). They MUST be replaced with shop-owned photos (admin: Products > edit > main image / per-color images) before any real commercial use. Official press images are used unaltered, as their licenses require.
+> **Portfolio demo only.** The real product photos below are used for a non-commercial portfolio demo of Z.STORE. They MUST be replaced with shop-owned photos (admin: Products > edit > main image / per-color images) before any real commercial use. Official press images are used unaltered, as their licenses require.
 
 Files live in `apps/store/public/real/`; mapping by product id is in `server/real-photos.js`.
 

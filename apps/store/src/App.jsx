@@ -375,16 +375,13 @@ function BrandHero({ slug, title, subtitle }) {
   const tag = t('hero_' + slug + '_tag');
   return (
     <section className={'bhero ' + art.cls}>
-      <div className="glow g1" /><div className="glow g2" />
+      <video className="bvid" src={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}.mp4`} autoPlay muted loop playsInline preload="auto" aria-hidden="true" />
       <div className="bwrap container">
         <div className="btxt">
           <span className="pill">{tag}</span>
           <h1 dir="auto">{title}</h1>
           <p dir="auto">{subtitle}</p>
           <div className="feats"><span>✓ {t('official_warranty')}</span><span>✓ {t('original_products')}</span><span>✓ {t('best_prices')}</span></div>
-        </div>
-        <div className="bart">
-          {art.imgs.map((im, k) => <img key={im} src={`/products/${im}.png`} alt="" className={'fl f' + k} loading="eager" />)}
         </div>
       </div>
       <div className="shine" />
