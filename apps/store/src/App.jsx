@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import Icon from './icons.jsx';
 import { Routes, Route, Link, NavLink, useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { api, money } from './api.js';
 
@@ -54,7 +55,7 @@ export default function App() {
         </Routes>
       </main>
       <Footer />
-      {waLink(settings, 'مرحباً، أريد الاستفسار') && <a className="wa-fab" href={waLink(settings, 'مرحباً، أريد الاستفسار')} target="_blank" rel="noreferrer" aria-label="WhatsApp">✆</a>}
+      {waLink(settings, 'مرحباً، أريد الاستفسار') && <a className="wa-fab" href={waLink(settings, 'مرحباً، أريد الاستفسار')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><Icon n="whatsapp" size={26} /></a>}
       {toast && <div className="toast">{toast}</div>}
     </Ctx.Provider>
   );
@@ -72,7 +73,7 @@ function Header() {
       <div className="topbar"><div className="container"><span>{settings.hours}</span><span>{settings.phone && <>اتصل بنا: <bdi>{settings.phone}</bdi></>}</span></div></div>
       <header className="site">
         <div className="container">
-          <button className="btn ghost sm burger" onClick={() => setOpen(!open)} aria-label="القائمة">☰</button>
+          <button className="btn ghost sm burger" onClick={() => setOpen(!open)} aria-label="القائمة"><Icon n="menu" /></button>
           <Link to="/" className="logo"><span className="mark">Z</span><span><b>Z</b>.STORE</span></Link>
           <nav className={'main' + (open ? ' open' : '')}>
             <NavLink to="/" end>الرئيسية</NavLink>
@@ -84,7 +85,7 @@ function Header() {
           <form className="search" onSubmit={e => { e.preventDefault(); nav(`/products?q=${encodeURIComponent(q)}`); }}>
             <input className="input" placeholder="ابحث عن منتج..." value={q} onChange={e => setQ(e.target.value)} />
           </form>
-          <Link to="/cart" className="btn ghost cart-btn" aria-label="السلة">🛒{cart.count > 0 && <span className="count">{cart.count}</span>}</Link>
+          <Link to="/cart" className="btn ghost cart-btn" aria-label="السلة"><Icon n="cart" />{cart.count > 0 && <span className="count">{cart.count}</span>}</Link>
         </div>
       </header>
     </>
@@ -112,7 +113,7 @@ function Footer() {
   );
 }
 
-function Img({ src, alt }) { return src ? <img src={src} alt={alt || ''} loading="lazy" /> : <span className="ph">📱</span>; }
+function Img({ src, alt }) { return src ? <img src={src} alt={alt || ''} loading="lazy" /> : <span className="ph"><Icon n="phone" size={44} /></span>; }
 
 function ProductCard({ p }) {
   const { settings } = useShop();
@@ -145,7 +146,7 @@ function Home() {
         return (
           <section className="hero">
             <div className="txt"><h1>{h.title}</h1><p>{h.subtitle}</p>{h.link && <Link className="btn" to={h.link}>{h.button_text || 'تسوق الآن'}</Link>}</div>
-            <div className="pic" style={h.image ? { backgroundImage: `url(${h.image})` } : { display: 'grid', placeItems: 'center', fontSize: '7rem', opacity: .6 }}>{!h.image && '📱'}</div>
+            <div className="pic" style={h.image ? { backgroundImage: `url(${h.image})` } : { display: 'grid', placeItems: 'center', fontSize: '7rem', opacity: .6 }}>{!h.image && <Icon n="phone" size={110} />}</div>
             {d.hero.length > 1 && <div className="dots">{d.hero.map((_, k) => <i key={k} className={k === i ? 'on' : ''} onClick={() => setI(k)} />)}</div>}
           </section>
         );
@@ -157,7 +158,7 @@ function Home() {
       {d.featured.length > 0 && <section className="section"><h2>منتجات مميزة<Link to="/products">عرض الكل</Link></h2><div className="grid">{d.featured.slice(0, 8).map(p => <ProductCard key={p.id} p={p} />)}</div></section>}
       {d.newest.length > 0 && <section className="section"><h2>وصل حديثاً</h2><div className="grid">{d.newest.slice(0, 8).map(p => <ProductCard key={p.id} p={p} />)}</div></section>}
       <section className="section"><div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))' }}>
-        {[['🛡️', 'ضمان حقيقي', 'ضمان على كل جهاز مع فحص برقم IMEI'], ['🔧', 'صيانة متخصصة', 'تابع حالة جهازك أونلاين'], ['💬', 'اطلب عبر واتساب', 'تواصل مباشر وسريع'], ['💳', 'دفع مرن', 'كاش، محافظ إلكترونية أو تقسيط']].map(([ic, t, s]) => <div key={t} className="card" style={{ padding: 20 }}><div style={{ fontSize: '1.8rem' }}>{ic}</div><h3 style={{ margin: '8px 0 4px' }}>{t}</h3><span className="muted">{s}</span></div>)}
+        {[['shield', 'ضمان حقيقي', 'ضمان على كل جهاز مع فحص برقم IMEI'], ['wrench', 'صيانة متخصصة', 'تابع حالة جهازك أونلاين'], ['chat', 'اطلب عبر واتساب', 'تواصل مباشر وسريع'], ['card', 'دفع مرن', 'كاش، محافظ إلكترونية أو تقسيط']].map(([ic, t, s]) => <div key={t} className="card" style={{ padding: 20 }}><div style={{ fontSize: '1.8rem' }}><span style={{ color: 'var(--mint)' }}><Icon n={ic} size={30} /></span></div><h3 style={{ margin: '8px 0 4px' }}>{t}</h3><span className="muted">{s}</span></div>)}
       </div></section>
     </>}</Loader>
   );
@@ -254,13 +255,13 @@ function Cart() {
   };
   if (done) return (
     <div className="section card" style={{ padding: 30, textAlign: 'center' }}>
-      <div style={{ fontSize: '3rem' }}>✅</div><h2 style={{ justifyContent: 'center' }}>تم استلام طلبك</h2>
+      <div style={{ color: 'var(--mint)' }}><Icon n="check" size={56} /></div><h2 style={{ justifyContent: 'center' }}>تم استلام طلبك</h2>
       <p>رقم الطلب: <b className="mint"><bdi>{done.code}</bdi></b> · الإجمالي {money(done.total, settings.currency)}</p>
       <p className="muted">سنتواصل معك لتأكيد الطلب. يمكنك أيضاً إرساله عبر واتساب لتسريع التأكيد.</p>
       {waLink(settings, done.text) && <a className="btn" href={waLink(settings, done.text)} target="_blank" rel="noreferrer">إرسال عبر واتساب</a>} <Link className="btn ghost" to="/">متابعة التسوق</Link>
     </div>
   );
-  if (!cart.items.length) return <div className="section card" style={{ padding: 40, textAlign: 'center' }}><div style={{ fontSize: '3rem' }}>🛒</div><h2 style={{ justifyContent: 'center' }}>السلة فارغة</h2><Link className="btn" to="/products">تصفح المنتجات</Link></div>;
+  if (!cart.items.length) return <div className="section card" style={{ padding: 40, textAlign: 'center' }}><div style={{ opacity: .6 }}><Icon n="cart" size={56} /></div><h2 style={{ justifyContent: 'center' }}>السلة فارغة</h2><Link className="btn" to="/products">تصفح المنتجات</Link></div>;
   return (
     <div className="cart">
       <div className="card">
@@ -269,7 +270,7 @@ function Cart() {
             <Img src={i.image} />
             <div style={{ flex: 1 }}><Link to={`/product/${i.id}`}><b>{i.name}</b></Link><div className="muted">{[i.color, i.storage].filter(Boolean).join(' · ')}</div><div className="price">{money(i.price, settings.currency)}</div></div>
             <div className="qty"><button onClick={() => cart.setQty(i, i.qty - 1)}>−</button><span>{i.qty}</span><button onClick={() => cart.setQty(i, i.qty + 1)}>+</button></div>
-            <button className="btn ghost sm" onClick={() => cart.setQty(i, 0)}>✕</button>
+            <button className="btn ghost sm" onClick={() => cart.setQty(i, 0)}><Icon n="x" size={14} /></button>
           </div>
         ))}
         <div className="row"><b style={{ flex: 1 }}>الإجمالي</b><span className="price" style={{ fontSize: '1.4rem' }}>{money(cart.total, settings.currency)}</span></div>
@@ -365,7 +366,7 @@ function Contact() {
           <textarea className="input" rows={4} placeholder="رسالتك" required value={f.body} onChange={e => setF({ ...f, body: e.target.value })} />
           {err && <div className="err">{err}</div>}<button className="btn">إرسال</button></>}</form>
         <div className="card form"><h3 style={{ margin: 0 }}>معلومات التواصل</h3>
-          {settings.phone && <div>📞 <bdi>{settings.phone}</bdi></div>}{settings.address && <div>📍 {settings.address}</div>}{settings.hours && <div>🕒 {settings.hours}</div>}
+          {settings.phone && <div><Icon n="call" size={15} /> <bdi>{settings.phone}</bdi></div>}{settings.address && <div><Icon n="pin" size={15} /> {settings.address}</div>}{settings.hours && <div><Icon n="clock" size={15} /> {settings.hours}</div>}
           {branches.map(b => <div key={b.id} className="card" style={{ padding: 12 }}><b>{b.name}</b><br />{b.address}<br />{b.hours}{b.map_url && <><br /><a className="mint" href={b.map_url} target="_blank" rel="noreferrer">الخريطة</a></>}</div>)}
           {waLink(settings, 'مرحباً') && <a className="btn" href={waLink(settings, 'مرحباً')} target="_blank" rel="noreferrer">واتساب</a>}
         </div>

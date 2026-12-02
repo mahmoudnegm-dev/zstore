@@ -36,3 +36,5 @@ table.t td.num,table.t th.num{text-align:end;font-variant-numeric:tabular-nums}
 .err{color:var(--danger)} .row2{display:flex;gap:8px;flex-wrap:wrap}
 .thumb{width:44px;height:44px;object-fit:contain;background:var(--bg2);border-radius:8px}
 @media print{body{background:#fff;color:#000}.side,.bar,.modal header,.modal footer,.noprint{display:none!important}.modal-bg{position:static;background:none;padding:0}.modal{border:0;box-shadow:none;background:#fff;color:#000;max-height:none;width:100%}.modal *{color:#000!important}}
+.ico{vertical-align:middle;flex:none}
+.sidebar nav a span{display:inline-grid;place-items:center}

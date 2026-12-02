@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import Icon from './icons.jsx';
 import { api } from './api.js';
 
 export const Toast = createContext(() => {});
@@ -17,7 +18,7 @@ export function Modal({ title, onClose, children, footer, wide }) {
   return (
     <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true">
-        <header><h3>{title}</h3><button className="btn ghost sm" onClick={onClose} aria-label="إغلاق">✕</button></header>
+        <header><h3>{title}</h3><button className="btn ghost sm" onClick={onClose} aria-label="إغلاق"><Icon n="x" size={14} /></button></header>
         <div className="mb">{children}</div>
         {footer && <footer>{footer}</footer>}
       </div>

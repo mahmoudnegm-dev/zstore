@@ -55,7 +55,7 @@ const up = async name => (await call('POST', '/upload', { data: img(name) })).ur
   await call('POST', `/repairs/${rep.id}/parts`, { product_id: lcd, qty: 1 });
   await call('PUT', `/repairs/${rep.id}`, { status: 'repairing' });
   const today = new Date().toLocaleDateString('sv-SE');
-  for (const [category, amount, note] of [['إيجار', 8000, 'إيجار المحل'], ['كهرباء ومياه', 900, ''], ['رواتب', 6000, 'راتب كاشير']]) await call('POST', '/expenses', { category, amount, note, date: today });
+  for (const [category, amount, note] of [['إيجار', 2500, 'إيجار المحل'], ['كهرباء ومياه', 400, ''], ['رواتب', 1500, 'راتب كاشير']]) await call('POST', '/expenses', { category, amount, note, date: today });
   await call('POST', '/users', { username: 'cashier', name: 'كاشير تجريبي', password: 'Cashier@123', role: 'cashier' });
   await call('POST', '/users', { username: 'manager', name: 'مدير المحل', password: 'Manager@123', role: 'manager' });
   await call('POST', '/users', { username: 'tech', name: 'فني الصيانة', password: 'Tech@12345', role: 'technician' });

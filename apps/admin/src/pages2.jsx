@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import Icon from './icons.jsx';
 import { api, money, dt } from './api.js';
 import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm, ImageInput } from './ui.jsx';
 
@@ -13,7 +14,7 @@ export function Products({ me }) {
   return <>
     <CrudPage path="products" title="منتج" canEdit={canEdit} defaults={{ condition: 'new', active: 1, warranty_months: 12, min_stock: 2, specs: '' }}
       toForm={r => { let sp = []; try { sp = JSON.parse(r.specs || '[]'); } catch (_) {} return { ...r, specs: sp.map(x => `${x.k}: ${x.v}`).join('\n') }; }}
-      columns={[{ h: '', r: r => r.image ? <img className="thumb" src={r.image} alt="" /> : '📱' }, { h: 'المنتج', r: r => <div><b>{r.name}</b><div className="muted" style={{ fontSize: '.78rem' }}>{r.brand} · {r.category_name}{r.barcode && <> · <bdi>{r.barcode}</bdi></>}</div></div> }, { h: 'السعر', num: true, r: r => money(r.price) }, ...(cost ? [{ h: 'التكلفة', num: true, r: r => money(r.cost) }] : []), { h: 'المخزون', num: true, r: r => <span className={'badge ' + (r.stock <= r.min_stock ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'IMEI', r: r => r.track_imei ? '✓' : '' }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهر</span> : <span className="badge">مخفي</span> }]}
+      columns={[{ h: '', r: r => r.image ? <img className="thumb" src={r.image} alt="" /> : <Icon n="phone" /> }, { h: 'المنتج', r: r => <div><b>{r.name}</b><div className="muted" style={{ fontSize: '.78rem' }}>{r.brand} · {r.category_name}{r.barcode && <> · <bdi>{r.barcode}</bdi></>}</div></div> }, { h: 'السعر', num: true, r: r => money(r.price) }, ...(cost ? [{ h: 'التكلفة', num: true, r: r => money(r.cost) }] : []), { h: 'المخزون', num: true, r: r => <span className={'badge ' + (r.stock <= r.min_stock ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'IMEI', r: r => r.track_imei ? '✓' : '' }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهر</span> : <span className="badge">مخفي</span> }]}
       beforeSave={f => { const { gallery, category_name, created_at, updated_at, ...rest } = f; return { ...rest, specs: safe(f.specs) }; }}
       fields={[
         { k: 'name', l: 'اسم المنتج', full: true }, { k: 'brand', l: 'الماركة' }, { k: 'category_id', l: 'القسم', t: 'select', opts: catOpts },
@@ -83,7 +84,7 @@ export function POS({ me }) {
           <div><b style={{ fontSize: '.88rem' }}>{i.name}</b>{i.imei && <div className="muted" style={{ fontSize: '.72rem' }}><bdi>{i.imei}</bdi></div>}</div>
           <input className="input" style={{ width: 90 }} type="number" min="0" value={i.price} onChange={e => setCart(c => c.map((x, j) => j === k ? { ...x, price: e.target.value } : x))} />
           <input className="input" style={{ width: 62 }} type="number" min="1" disabled={!!i.imei} value={i.qty} onChange={e => setCart(c => c.map((x, j) => j === k ? { ...x, qty: Math.max(1, Number(e.target.value)) } : x))} />
-          <button className="btn ghost sm" onClick={() => setCart(c => c.filter((_, j) => j !== k))}>✕</button></div>)}{!cart.length && <div className="empty">أضف منتجات للفاتورة</div>}</div>
+          <button className="btn ghost sm" onClick={() => setCart(c => c.filter((_, j) => j !== k))}><Icon n="x" size={14} /></button></div>)}{!cart.length && <div className="empty">أضف منتجات للفاتورة</div>}</div>
         <div className="fgrid">
           <Field label="العميل" full><select className="input" value={f.customer_id} onChange={e => setF({ ...f, customer_id: e.target.value })}><option value="">عميل نقدي</option>{(customers || []).map(c => <option key={c.id} value={c.id}>{c.name} {c.phone}</option>)}</select></Field>
           <Field label="الخصم"><input className="input" type="number" min="0" value={f.discount} onChange={e => setF({ ...f, discount: e.target.value })} /></Field>

@@ -42,3 +42,4 @@ footer h4{color:var(--gold);margin:0 0 10px} footer a{display:block;color:var(--
 .toast{position:fixed;bottom:24px;inset-inline:0;margin:auto;width:max-content;max-width:90%;background:var(--card2);border:1px solid var(--mint);padding:10px 20px;border-radius:12px;z-index:100}
 .err{color:var(--danger)} .prose{white-space:pre-line;color:#d6d6de;line-height:1.9}
 .pager{display:flex;justify-content:center;gap:10px;margin:26px 0}
+.ico{vertical-align:middle;flex:none}

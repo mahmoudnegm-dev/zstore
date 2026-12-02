@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import Icon from './icons.jsx';
 import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
 import { api, setUnauthorizedHandler } from './api.js';
 import { Toast } from './ui.jsx';
@@ -6,24 +7,24 @@ import { Dashboard, Customers, Suppliers, Expenses, Reports, Users, Settings, Ba
 import { POS, Sales, Products, Inventory, Purchases, Repairs, Orders, Messages } from './pages2.jsx';
 
 const NAV = [
-  ['', 'الرئيسية', '▦', null, 'main'],
-  ['pos', 'نقطة البيع', '🧾', 'sales', 'المبيعات'],
-  ['sales', 'الفواتير', '📄', 'sales', 'المبيعات'],
-  ['orders', 'طلبات الموقع', '🛒', 'orders', 'المبيعات'],
-  ['customers', 'العملاء', '👥', 'customers', 'المبيعات'],
-  ['products', 'المنتجات', '📱', ['products', 'products_view'], 'المخزون'],
-  ['inventory', 'المخزون و IMEI', '📦', 'inventory', 'المخزون'],
-  ['suppliers', 'الموردون', '🚚', 'suppliers', 'المخزون'],
-  ['purchases', 'المشتريات', '📥', 'purchases', 'المخزون'],
-  ['repairs', 'الصيانة', '🔧', 'repairs', 'الخدمات'],
-  ['expenses', 'المصروفات', '💸', 'expenses', 'المالية'],
-  ['reports', 'التقارير', '📊', 'reports', 'المالية'],
-  ['content', 'محتوى الموقع', '🖼️', 'content', 'الإدارة'],
-  ['messages', 'الرسائل', '✉️', ['orders', 'content'], 'الإدارة'],
-  ['users', 'المستخدمون', '🔐', 'users', 'الإدارة'],
-  ['settings', 'الإعدادات والفروع', '⚙️', 'settings', 'الإدارة'],
-  ['backup', 'النسخ الاحتياطي', '💾', 'backup', 'الإدارة'],
-  ['logs', 'سجل العمليات', '🕘', 'logs', 'الإدارة'],
+  ['', 'الرئيسية', 'home', null, 'main'],
+  ['pos', 'نقطة البيع', 'receipt', 'sales', 'المبيعات'],
+  ['sales', 'الفواتير', 'file', 'sales', 'المبيعات'],
+  ['orders', 'طلبات الموقع', 'cart', 'orders', 'المبيعات'],
+  ['customers', 'العملاء', 'users', 'customers', 'المبيعات'],
+  ['products', 'المنتجات', 'phone', ['products', 'products_view'], 'المخزون'],
+  ['inventory', 'المخزون و IMEI', 'box', 'inventory', 'المخزون'],
+  ['suppliers', 'الموردون', 'truck', 'suppliers', 'المخزون'],
+  ['purchases', 'المشتريات', 'inbox', 'purchases', 'المخزون'],
+  ['repairs', 'الصيانة', 'wrench', 'repairs', 'الخدمات'],
+  ['expenses', 'المصروفات', 'wallet', 'expenses', 'المالية'],
+  ['reports', 'التقارير', 'chart', 'reports', 'المالية'],
+  ['content', 'محتوى الموقع', 'image', 'content', 'الإدارة'],
+  ['messages', 'الرسائل', 'mail', ['orders', 'content'], 'الإدارة'],
+  ['users', 'المستخدمون', 'lock', 'users', 'الإدارة'],
+  ['settings', 'الإعدادات والفروع', 'settings', 'settings', 'الإدارة'],
+  ['backup', 'النسخ الاحتياطي', 'database', 'backup', 'الإدارة'],
+  ['logs', 'سجل العمليات', 'clock', 'logs', 'الإدارة'],
 ];
 
 export default function App() {
@@ -68,11 +69,11 @@ function Shell({ me, onLogout }) {
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
       <aside className={'side' + (open ? ' open' : '')}>
         <div className="logo"><span className="mark">Z</span><span><b>Z</b>.STORE</span></div>
-        {groups.map(g => <React.Fragment key={g}>{g !== 'main' && <div className="grp">{g}</div>}{items.filter(n => n[4] === g).map(n => <NavLink key={n[0]} to={'/' + n[0]} end={n[0] === ''}><span>{n[2]}</span>{n[1]}</NavLink>)}</React.Fragment>)}
+        {groups.map(g => <React.Fragment key={g}>{g !== 'main' && <div className="grp">{g}</div>}{items.filter(n => n[4] === g).map(n => <NavLink key={n[0]} to={'/' + n[0]} end={n[0] === ''}><span><Icon n={n[2]} /></span>{n[1]}</NavLink>)}</React.Fragment>)}
       </aside>
       <div className="main">
         <div className="bar">
-          <button className="btn ghost sm menu-btn" onClick={() => setOpen(true)} aria-label="القائمة">☰</button>
+          <button className="btn ghost sm menu-btn" onClick={() => setOpen(true)} aria-label="القائمة"><Icon n="menu" /></button>
           <h1>{cur ? cur[1] : 'Z.STORE'}</h1>
           <span className="muted" style={{ fontSize: '.85rem' }}>{me.name} · <span className="badge ok">{me.role_label}</span></span>
           <PasswordBtn />
@@ -101,8 +102,8 @@ function PasswordBtn() {
   const [err, setErr] = useState('');
   const save = async () => { try { await api('/auth/password', { method: 'POST', body: f }); setOpen(false); setF({ current: '', next: '' }); alert('تم تغيير كلمة المرور'); } catch (e) { setErr(e.message); } };
   return <>
-    <button className="btn ghost sm" onClick={() => { setErr(''); setOpen(true); }}>🔑</button>
-    {open && <div className="modal-bg"><div className="modal" style={{ width: 'min(420px,100%)' }}><header><h3>تغيير كلمة المرور</h3><button className="btn ghost sm" onClick={() => setOpen(false)}>✕</button></header>
+    <button className="btn ghost sm" onClick={() => { setErr(''); setOpen(true); }}><Icon n="key" /></button>
+    {open && <div className="modal-bg"><div className="modal" style={{ width: 'min(420px,100%)' }}><header><h3>تغيير كلمة المرور</h3><button className="btn ghost sm" onClick={() => setOpen(false)}><Icon n="x" size={14} /></button></header>
       <div className="mb" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <input className="input" type="password" placeholder="كلمة المرور الحالية" value={f.current} onChange={e => setF({ ...f, current: e.target.value })} />
         <input className="input" type="password" placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" value={f.next} onChange={e => setF({ ...f, next: e.target.value })} />
