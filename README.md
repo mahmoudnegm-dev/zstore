@@ -25,7 +25,7 @@ Admin dashboard · Customer storefront · REST API · MySQL
 | Admin dashboard | https://zstore-admin.vercel.app |
 | REST API | https://zstore-api.vercel.app/api/public/settings |
 
-Demo logins for the dashboard: `manager / Manager@123`, `cashier / Cashier@123`, `tech / Tech@12345` (seeded demo data; resettable in Users). Hosted on Vercel + TiDB Cloud free tiers, so first load can take a few seconds while the function wakes.
+Demo accounts for the dashboard are available to the store owner on request (seeded demo data). Hosted on Vercel + TiDB Cloud free tiers, so first load can take a few seconds while the function wakes.
 
 ## Why this project
 
@@ -118,7 +118,7 @@ Load realistic demo data (products with images, IMEI stock, customers, sales, a 
 ```bash
 API=http://localhost:3000 ADMIN_PASSWORD=<admin password> npm run seed
 ```
-Demo users created by the seed: `manager / Manager@123`, `cashier / Cashier@123`, `tech / Tech@12345`. Change or delete them before real use.
+The seed creates demo manager, cashier and technician accounts with randomly generated passwords (not printed). The admin sets or resets them from the Users page.
 
 Development with hot reload: `npm run dev` (API), `npm run dev:store` (5173), `npm run dev:admin` (5174), both proxy `/api` to the API.
 
