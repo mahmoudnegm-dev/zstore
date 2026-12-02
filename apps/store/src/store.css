@@ -231,3 +231,4 @@ footer .brand{display:flex;justify-content:center;margin-bottom:10px}
 @media(max-width:700px){.bhero .bvid{object-position:70% center;opacity:.55}}
 
 .wordmark{direction:ltr;unicode-bidi:isolate}
+.gal .main img{max-height:min(560px,70vh);width:100%}
