@@ -82,8 +82,14 @@ const DESC = {
   accessories: 'منتج أصلي مضمون من Z.STORE. الجودة عالية والسعر مناسب.',
 };
 
+async function priceFix(db) {
+  if (await db.get("SELECT v FROM settings WHERE k='catalog_v2_prices'")) return;
+  for (const [name, price, old] of [['Samsung Galaxy S24 Ultra 512GB', 112000, 118000], ['Xiaomi Redmi Note 14 Pro 256GB', 10499, 11500]]) await db.run('UPDATE products SET price=?, old_price=? WHERE name=?', price, old, name);
+  await db.run("INSERT INTO settings(k,v) VALUES('catalog_v2_prices',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+}
 async function sync(ctx) {
   const { db, addDevices, move } = ctx;
+  await priceFix(db);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
