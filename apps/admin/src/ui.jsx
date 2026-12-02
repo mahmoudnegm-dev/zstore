@@ -1,0 +1,115 @@
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { api } from './api.js';
+
+export const Toast = createContext(() => {});
+export const useToast = () => useContext(Toast);
+
+export function useLoad(path, deps = []) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const [n, setN] = useState(0);
+  useEffect(() => { let on = true; setErr(''); api(path).then(d => on && setData(d)).catch(e => on && (setErr(e.message), setData(null))); return () => { on = false; }; }, [path, n, ...deps]);
+  return [data, () => setN(x => x + 1), err];
+}
+
+export function Modal({ title, onClose, children, footer, wide }) {
+  useEffect(() => { const h = e => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
+  return (
+    <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true">
+        <header><h3>{title}</h3><button className="btn ghost sm" onClick={onClose} aria-label="إغلاق">✕</button></header>
+        <div className="mb">{children}</div>
+        {footer && <footer>{footer}</footer>}
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, children, full }) { return <div className={'field' + (full ? ' full' : '')}><label>{label}</label>{children}</div>; }
+
+export function Table({ cols, rows, empty = 'لا توجد بيانات', onRow }) {
+  if (!rows) return <div className="spinner" />;
+  return (
+    <div className="tbl-wrap"><table className="t"><thead><tr>{cols.map((c, i) => <th key={i} className={c.num ? 'num' : ''}>{c.h}</th>)}</tr></thead>
+      <tbody>{rows.length ? rows.map((r, i) => <tr key={r.id ?? i} onClick={onRow ? () => onRow(r) : undefined} style={onRow ? { cursor: 'pointer' } : undefined}>{cols.map((c, j) => <td key={j} className={c.num ? 'num' : ''}>{c.r ? c.r(r) : r[c.k]}</td>)}</tr>) : <tr><td colSpan={cols.length} className="empty">{empty}</td></tr>}</tbody></table></div>
+  );
+}
+
+export function useConfirm() {
+  const [st, setSt] = useState(null);
+  const ask = (msg, fn) => setSt({ msg, fn });
+  const el = st && (
+    <Modal title="تأكيد" onClose={() => setSt(null)} footer={<><button className="btn ghost" onClick={() => setSt(null)}>إلغاء</button><button className="btn danger" onClick={() => { const f = st.fn; setSt(null); f(); }}>تأكيد</button></>}>{st.msg}</Modal>
+  );
+  return [ask, el];
+}
+
+export function ImageInput({ value, onChange }) {
+  const toast = useToast();
+  const ref = useRef();
+  const pick = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const data = await resize(file);
+      const r = await api('/upload', { method: 'POST', body: { data } });
+      onChange(r.url);
+    } catch (x) { toast(x.message, true); }
+    e.target.value = '';
+  };
+  return (
+    <div className="row2" style={{ alignItems: 'center' }}>
+      {value && <img className="thumb" src={value} alt="" />}
+      <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pick} />
+      <button type="button" className="btn ghost sm" onClick={() => ref.current.click()}>{value ? 'تغيير الصورة' : 'رفع صورة'}</button>
+      {value && <button type="button" className="btn ghost sm" onClick={() => onChange('')}>حذف</button>}
+    </div>
+  );
+}
+function resize(file, max = 900) {
+  return new Promise((res, rej) => {
+    const img = new Image(); const u = URL.createObjectURL(file);
+    img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', .85)); };
+    img.onerror = () => rej(new Error('تعذر قراءة الصورة')); img.src = u;
+  });
+}
+
+// Generic CRUD page driven by a field config.
+export function CrudPage({ path, title, columns, fields, defaults = {}, search = true, canEdit = true, canDelete = true, extraTools, rowActions, beforeSave, transform, toForm }) {
+  const [q, setQ] = useState('');
+  const [rows, reload, err] = useLoad(`/${path}${search && q ? `?q=${encodeURIComponent(q)}` : ''}`);
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const [ask, confirmEl] = useConfirm();
+  const save = async () => {
+    setBusy(true);
+    try { const body = beforeSave ? beforeSave(form) : form; if (form.id) await api(`/${path}/${form.id}`, { method: 'PUT', body }); else await api(`/${path}`, { method: 'POST', body }); setForm(null); reload(); toast('تم الحفظ'); }
+    catch (e) { toast(e.message, true); } finally { setBusy(false); }
+  };
+  const del = r => ask(`حذف "${r.name || r.title || r.category || r.id}"؟`, async () => { try { await api(`/${path}/${r.id}`, { method: 'DELETE' }); reload(); toast('تم الحذف'); } catch (e) { toast(e.message, true); } });
+  const cols = [...columns, ...(canEdit ? [{ h: '', r: r => <div className="row2" onClick={e => e.stopPropagation()}>{rowActions && rowActions(r, reload)}<button className="btn ghost sm" onClick={() => setForm(toForm ? toForm({ ...r }) : { ...r })}>تعديل</button>{canDelete && <button className="btn ghost sm" onClick={() => del(r)}>حذف</button>}</div> }] : [])];
+  return (
+    <>
+      <div className="tools">
+        {search && <input className="input" placeholder="بحث..." value={q} onChange={e => setQ(e.target.value)} />}
+        {canEdit && <button className="btn" onClick={() => setForm({ ...defaults })}>+ إضافة</button>}
+        {extraTools}
+      </div>
+      {err && <div className="err">{err}</div>}
+      <Table cols={cols} rows={rows && (transform ? transform(rows) : rows)} />
+      {form && (
+        <Modal title={(form.id ? 'تعديل ' : 'إضافة ') + title} onClose={() => setForm(null)} footer={<><button className="btn ghost" onClick={() => setForm(null)}>إلغاء</button><button className="btn" disabled={busy} onClick={save}>حفظ</button></>}>
+          <div className="fgrid">{fields.filter(f => !f.hide || !f.hide(form)).map(f => (
+            <Field key={f.k} label={f.l} full={f.full || f.t === 'textarea'}>
+              {f.t === 'textarea' ? <textarea className="input" rows={f.rows || 3} value={form[f.k] ?? ''} onChange={e => setForm({ ...form, [f.k]: e.target.value })} />
+                : f.t === 'select' ? <select className="input" value={form[f.k] ?? ''} onChange={e => setForm({ ...form, [f.k]: e.target.value })}>{f.opts.map(o => <option key={o[0]} value={o[0]}>{o[1]}</option>)}</select>
+                : f.t === 'check' ? <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={!!form[f.k]} onChange={e => setForm({ ...form, [f.k]: e.target.checked ? 1 : 0 })} /> {f.text || 'نعم'}</label>
+                : f.t === 'image' ? <ImageInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
+                : <input className="input" type={f.t || 'text'} step={f.t === 'number' ? 'any' : undefined} value={form[f.k] ?? ''} onChange={e => setForm({ ...form, [f.k]: e.target.value })} dir={f.ltr ? 'ltr' : undefined} />}
+            </Field>))}</div>
+        </Modal>
+      )}
+      {confirmEl}
+    </>
+  );
+}

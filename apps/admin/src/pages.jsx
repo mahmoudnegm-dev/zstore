@@ -1,0 +1,170 @@
+import React, { useState } from 'react';
+import { api, money, dt, today, monthStart } from './api.js';
+import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm } from './ui.jsx';
+
+const Stat = ({ l, v, c, sub }) => <div className="card stat"><div className="l">{l}</div><div className="v" style={c ? { color: `var(--${c})` } : undefined}>{v}</div>{sub && <div className="muted" style={{ fontSize: '.8rem' }}>{sub}</div>}</div>;
+
+export function Dashboard({ me }) {
+  const [d, , err] = useLoad('/dashboard');
+  if (err) return <div className="err">{err}</div>;
+  if (!d) return <div className="spinner" />;
+  const full = !!d.month;
+  const max = Math.max(1, ...d.week.map(w => w.revenue));
+  return <>
+    <div className="stats">
+      <Stat l="مبيعات اليوم" v={money(d.today.sales_revenue)} c="mint" sub={`${d.today.sales_count} فاتورة`} />
+      {full && <Stat l="ربح اليوم" v={money(d.today.net_profit)} />}
+      {full && <Stat l="مبيعات الشهر" v={money(d.month.sales_revenue)} sub={`${d.month.sales_count} فاتورة`} />}
+      {full && <Stat l="صافي ربح الشهر" v={money(d.month.net_profit)} c="gold" sub={`مصروفات ${money(d.month.expenses)}`} />}
+      <Stat l="طلبات جديدة" v={d.pending_orders} c={d.pending_orders ? 'warn' : undefined} />
+      <Stat l="صيانة مفتوحة" v={d.open_repairs} />
+      <Stat l="نقص مخزون" v={d.low_stock} c={d.low_stock ? 'danger' : undefined} />
+      {d.customer_debts !== undefined && <Stat l="مديونيات العملاء" v={money(d.customer_debts)} />}
+      {d.supplier_dues !== undefined && <Stat l="مستحقات الموردين" v={money(d.supplier_dues)} />}
+      {d.stock_value != null && <Stat l="قيمة المخزون (تكلفة)" v={money(d.stock_value)} />}
+    </div>
+    <div className="grid2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: 16 }}>
+      <div className="card"><h3 style={{ margin: '14px 16px 0' }}>مبيعات آخر 7 أيام</h3>
+        <div className="chart" style={{ paddingBottom: 30 }}>{d.week.length ? d.week.map(w => <div key={w.day} className="b" title={money(w.revenue)} style={{ height: (w.revenue / max * 100) + '%' }}><span>{w.day.slice(5)}</span></div>) : <span className="muted">لا توجد مبيعات</span>}</div></div>
+      <div className="card" style={{ padding: 16 }}><h3 style={{ marginTop: 0 }}>نقص المخزون</h3>{d.low_items.length ? d.low_items.map(i => <div key={i.id} className="sum"><span>{i.name}</span><span className="badge bad">{i.stock} / {i.min_stock}</span></div>) : <span className="muted">كل شيء متوفر</span>}</div>
+      <div className="card" style={{ padding: 16 }}><h3 style={{ marginTop: 0 }}>آخر الفواتير</h3>{d.recent_sales.map(s => <div key={s.id} className="sum"><span>{s.invoice_no} <span className="muted">{s.customer_name || 'عميل نقدي'}</span></span><b>{money(s.total)}</b></div>)}{!d.recent_sales.length && <span className="muted">لا توجد فواتير</span>}</div>
+    </div>
+  </>;
+}
+
+export function Customers({ me }) {
+  const [hist, setHist] = useState(null);
+  const [pay, setPay] = useState(null);
+  const toast = useToast();
+  const open = async c => setHist({ c, ...(await api(`/customers/${c.id}/history`)) });
+  const doPay = async reload => { try { const r = await api(`/customers/${pay.id}/payment`, { method: 'POST', body: { amount: pay.amount } }); toast('تم تسجيل ' + money(r.applied)); setPay(null); reload && reload(); } catch (e) { toast(e.message, true); } };
+  return <>
+    <CrudPage path="customers" title="عميل" defaults={{}} columns={[{ h: 'الاسم', k: 'name' }, { h: 'الهاتف', r: r => <bdi>{r.phone}</bdi> }, { h: 'العنوان', k: 'address' }, { h: 'المديونية', num: true, r: r => r.balance > 0 ? <span className="badge bad">{money(r.balance)}</span> : '—' }]}
+      fields={[{ k: 'name', l: 'الاسم' }, { k: 'phone', l: 'الهاتف', ltr: true }, { k: 'address', l: 'العنوان', full: true }, { k: 'notes', l: 'ملاحظات', t: 'textarea' }]}
+      rowActions={(r, reload) => <><button className="btn ghost sm" onClick={() => open(r)}>السجل</button>{r.balance > 0 && <button className="btn sm" onClick={() => setPay({ id: r.id, name: r.name, amount: r.balance, reload })}>تحصيل</button>}</>} />
+    {hist && <Modal title={`سجل ${hist.c.name}`} wide onClose={() => setHist(null)}>
+      <h4>المشتريات</h4><Table cols={[{ h: 'الفاتورة', k: 'invoice_no' }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'الإجمالي', num: true, r: r => money(r.total) }, { h: 'المدفوع', num: true, r: r => money(r.paid) }, { h: 'الحالة', r: r => r.status === 'void' ? <span className="badge bad">ملغاة</span> : <span className="badge ok">مكتملة</span> }]} rows={hist.sales} />
+      <h4>الدفعات</h4><Table cols={[{ h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'المبلغ', num: true, r: r => money(r.amount) }, { h: 'الطريقة', k: 'method' }]} rows={hist.payments} />
+      <h4>الصيانة</h4><Table cols={[{ h: 'الكود', k: 'code' }, { h: 'الجهاز', k: 'device' }, { h: 'الحالة', k: 'status' }]} rows={hist.repairs} />
+    </Modal>}
+    {pay && <Modal title={`تحصيل من ${pay.name}`} onClose={() => setPay(null)} footer={<button className="btn" onClick={() => doPay(pay.reload)}>تأكيد</button>}><Field label="المبلغ"><input className="input" type="number" value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></Field></Modal>}
+  </>;
+}
+
+export function Suppliers() {
+  const [pay, setPay] = useState(null);
+  const toast = useToast();
+  const doPay = async () => { try { const r = await api(`/suppliers/${pay.id}/payment`, { method: 'POST', body: { amount: pay.amount } }); toast('تم تسجيل ' + money(r.applied)); const rl = pay.reload; setPay(null); rl && rl(); } catch (e) { toast(e.message, true); } };
+  return <>
+    <CrudPage path="suppliers" title="مورد" columns={[{ h: 'الاسم', k: 'name' }, { h: 'الهاتف', r: r => <bdi>{r.phone}</bdi> }, { h: 'المستحق له', num: true, r: r => r.balance > 0 ? <span className="badge warn">{money(r.balance)}</span> : '—' }]}
+      fields={[{ k: 'name', l: 'الاسم' }, { k: 'phone', l: 'الهاتف', ltr: true }, { k: 'address', l: 'العنوان', full: true }, { k: 'notes', l: 'ملاحظات', t: 'textarea' }]}
+      rowActions={(r, reload) => r.balance > 0 && <button className="btn sm" onClick={() => setPay({ id: r.id, name: r.name, amount: r.balance, reload })}>سداد</button>} />
+    {pay && <Modal title={`سداد للمورد ${pay.name}`} onClose={() => setPay(null)} footer={<button className="btn" onClick={doPay}>تأكيد</button>}><Field label="المبلغ"><input className="input" type="number" value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></Field></Modal>}
+  </>;
+}
+
+export function Expenses() {
+  return <CrudPage path="expenses" title="مصروف" search defaults={{ date: today() }}
+    columns={[{ h: 'التاريخ', k: 'date' }, { h: 'التصنيف', k: 'category' }, { h: 'المبلغ', num: true, r: r => money(r.amount) }, { h: 'ملاحظة', k: 'note' }]}
+    fields={[{ k: 'date', l: 'التاريخ', t: 'date' }, { k: 'category', l: 'التصنيف (إيجار، كهرباء، رواتب...)' }, { k: 'amount', l: 'المبلغ', t: 'number' }, { k: 'note', l: 'ملاحظة', t: 'textarea' }]} />;
+}
+
+export function Reports() {
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(today());
+  const [group, setGroup] = useState('day');
+  const qs = `from=${from}&to=${to}`;
+  const [s] = useLoad(`/reports/summary?${qs}`);
+  const [series] = useLoad(`/reports/series?${qs}&group=${group}`);
+  const [top] = useLoad(`/reports/top-products?${qs}`);
+  const [exp] = useLoad(`/reports/expenses?${qs}`);
+  const [debts] = useLoad('/reports/debts');
+  const [moves] = useLoad(`/inventory/moves?${qs}`);
+  const max = Math.max(1, ...(series || []).map(x => x.revenue));
+  return <>
+    <div className="tools"><Field label="من"><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="إلى"><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>
+      <Field label="التجميع"><select className="input" value={group} onChange={e => setGroup(e.target.value)}><option value="day">يومي</option><option value="month">شهري</option></select></Field>
+      <button className="btn ghost noprint" onClick={() => window.print()}>طباعة</button></div>
+    {s && <div className="stats"><Stat l="إيراد المبيعات" v={money(s.sales_revenue)} c="mint" sub={`${s.sales_count} فاتورة`} /><Stat l="تكلفة البضاعة" v={money(s.sales_cogs)} /><Stat l="ربح المبيعات" v={money(s.sales_profit)} /><Stat l="ربح الصيانة" v={money(s.repairs_profit)} sub={`${s.repairs_count} جهاز`} /><Stat l="المصروفات" v={money(s.expenses)} c="danger" /><Stat l="صافي الربح" v={money(s.net_profit)} c="gold" /></div>}
+    <div className="card"><h3 style={{ margin: '14px 16px 0' }}>المبيعات</h3><div className="chart" style={{ paddingBottom: 30, overflowX: 'auto' }}>{(series || []).map(x => <div key={x.period} className="b" title={`${x.period}: ${money(x.revenue)}`} style={{ height: (x.revenue / max * 100) + '%', minWidth: 22 }}><span>{x.period.slice(group === 'day' ? 5 : 2)}</span></div>)}{series && !series.length && <span className="muted">لا توجد بيانات</span>}</div></div>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))', gap: 16 }}>
+      <div><h3>الأكثر مبيعاً</h3><Table rows={top} cols={[{ h: 'المنتج', k: 'name' }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'الإيراد', num: true, r: r => money(r.revenue) }, { h: 'الربح', num: true, r: r => money(r.profit) }]} /></div>
+      <div><h3>المصروفات حسب التصنيف</h3><Table rows={exp} cols={[{ h: 'التصنيف', k: 'category' }, { h: 'العدد', num: true, k: 'n' }, { h: 'الإجمالي', num: true, r: r => money(r.total) }]} /></div>
+      <div><h3>مديونيات العملاء</h3><Table rows={debts && debts.customers} cols={[{ h: 'العميل', k: 'name' }, { h: 'الهاتف', r: r => <bdi>{r.phone}</bdi> }, { h: 'المتبقي', num: true, r: r => money(r.balance) }]} /></div>
+      <div><h3>مستحقات الموردين</h3><Table rows={debts && debts.suppliers} cols={[{ h: 'المورد', k: 'name' }, { h: 'المتبقي', num: true, r: r => money(r.balance) }]} /></div>
+    </div>
+    <div><h3>حركة المخزون</h3><Table rows={moves} cols={[{ h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'المنتج', k: 'product_name' }, { h: 'النوع', k: 'type' }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'المرجع', k: 'ref' }, { h: 'بواسطة', k: 'user_name' }]} /></div>
+  </>;
+}
+
+const ROLES = [['admin', 'مدير النظام'], ['manager', 'مدير المحل'], ['cashier', 'كاشير'], ['technician', 'فني صيانة']];
+export function Users({ me }) {
+  return <>
+    <div className="card" style={{ padding: 14 }}><b>الصلاحيات:</b> <span className="muted">مدير النظام: كل شيء · مدير المحل: كل العمليات والتقارير والتكلفة ما عدا المستخدمين والإعدادات والنسخ · كاشير: البيع والعملاء والطلبات · فني: الصيانة فقط.</span></div>
+    <CrudPage path="users" title="مستخدم" search={false} defaults={{ role: 'cashier', active: 1 }}
+      columns={[{ h: 'المستخدم', r: r => <bdi>{r.username}</bdi> }, { h: 'الاسم', k: 'name' }, { h: 'الدور', r: r => (ROLES.find(x => x[0] === r.role) || [])[1] }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">نشط</span> : <span className="badge bad">موقوف</span> }]}
+      fields={[{ k: 'username', l: 'اسم المستخدم', ltr: true, hide: f => !!f.id }, { k: 'name', l: 'الاسم' }, { k: 'role', l: 'الدور', t: 'select', opts: ROLES }, { k: 'password', l: 'كلمة المرور (8+ أحرف)، اتركها فارغة بدون تغيير', t: 'password' }, { k: 'active', l: 'الحالة', t: 'check', text: 'نشط' }]}
+      canEdit canDelete={false} />
+  </>;
+}
+
+export function Settings() {
+  const [s, reload] = useLoad('/settings');
+  const [form, setForm] = useState(null);
+  const toast = useToast();
+  React.useEffect(() => { if (s) setForm({ ...s, payment_methods: (s.payment_methods || []).join('\n') }); }, [s]);
+  if (!form) return <div className="spinner" />;
+  const save = async () => { try { await api('/settings', { method: 'PUT', body: { ...form, payment_methods: form.payment_methods.split('\n').map(x => x.trim()).filter(Boolean) } }); toast('تم الحفظ'); reload(); } catch (e) { toast(e.message, true); } };
+  const F = (k, l, t) => <Field label={l} full={t === 'textarea'}>{t === 'textarea' ? <textarea className="input" rows={3} value={form[k] || ''} onChange={e => setForm({ ...form, [k]: e.target.value })} /> : <input className="input" value={form[k] || ''} onChange={e => setForm({ ...form, [k]: e.target.value })} />}</Field>;
+  return <>
+    <div className="card" style={{ padding: 18 }}><h3 style={{ marginTop: 0 }}>إعدادات المحل</h3>
+      <div className="fgrid">{F('shop_name', 'اسم المحل')}{F('tagline', 'الشعار النصي')}{F('phone', 'الهاتف')}{F('whatsapp', 'واتساب (بصيغة دولية 2010...)')}{F('address', 'العنوان')}{F('hours', 'ساعات العمل')}{F('currency', 'العملة')}{F('facebook', 'فيسبوك')}{F('instagram', 'انستجرام')}{F('tiktok', 'تيك توك')}
+        <Field label="طرق الدفع (واحدة في كل سطر)" full><textarea className="input" rows={4} value={form.payment_methods} onChange={e => setForm({ ...form, payment_methods: e.target.value })} /></Field>
+        {F('warranty_policy', 'سياسة الضمان', 'textarea')}{F('repair_info', 'نص صفحة الصيانة', 'textarea')}{F('footer_text', 'نص الفوتر')}{F('invoice_footer', 'تذييل الفاتورة')}</div>
+      <div style={{ marginTop: 14 }}><button className="btn" onClick={save}>حفظ الإعدادات</button></div></div>
+    <h3>الفروع</h3>
+    <CrudPage path="branches" title="فرع" search={false} defaults={{ active: 1 }} columns={[{ h: 'الاسم', k: 'name' }, { h: 'العنوان', k: 'address' }, { h: 'الهاتف', r: r => <bdi>{r.phone}</bdi> }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">نشط</span> : <span className="badge">موقوف</span> }]}
+      fields={[{ k: 'name', l: 'اسم الفرع' }, { k: 'address', l: 'العنوان' }, { k: 'phone', l: 'الهاتف', ltr: true }, { k: 'hours', l: 'المواعيد' }, { k: 'map_url', l: 'رابط الخريطة', ltr: true, full: true }, { k: 'active', l: 'الحالة', t: 'check', text: 'نشط' }]} />
+  </>;
+}
+
+export function Content() {
+  const [tab, setTab] = useState('banners');
+  return <>
+    <div className="tools">{[['banners', 'البنرات والعروض'], ['pages', 'الصفحات'], ['categories', 'الأقسام']].map(([k, l]) => <button key={k} className={'btn ' + (tab === k ? '' : 'ghost')} onClick={() => setTab(k)}>{l}</button>)}</div>
+    {tab === 'banners' && <CrudPage key="b" path="banners" title="بنر" search={false} defaults={{ kind: 'hero', active: 1, sort: 0 }}
+      columns={[{ h: 'النوع', r: r => ({ hero: 'سلايدر رئيسي', offer: 'عرض', promo: 'بانر صغير' })[r.kind] }, { h: 'العنوان', k: 'title' }, { h: 'الرابط', r: r => <bdi>{r.link}</bdi> }, { h: 'ترتيب', k: 'sort' }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهر</span> : <span className="badge">مخفي</span> }]}
+      fields={[{ k: 'kind', l: 'النوع', t: 'select', opts: [['hero', 'سلايدر رئيسي'], ['offer', 'عرض'], ['promo', 'بانر صغير']] }, { k: 'title', l: 'العنوان' }, { k: 'subtitle', l: 'نص فرعي', full: true }, { k: 'button_text', l: 'نص الزر' }, { k: 'link', l: 'الرابط (مثال: /products?offers=1)', ltr: true }, { k: 'sort', l: 'الترتيب', t: 'number' }, { k: 'image', l: 'الصورة', t: 'image' }, { k: 'active', l: 'الحالة', t: 'check', text: 'ظاهر' }]} />}
+    {tab === 'pages' && <CrudPage key="p" path="pages" title="صفحة" search={false} defaults={{ active: 1 }}
+      columns={[{ h: 'العنوان', k: 'title' }, { h: 'الرابط', r: r => <bdi>/page/{r.slug}</bdi> }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهرة</span> : <span className="badge">مخفية</span> }]}
+      fields={[{ k: 'title', l: 'العنوان' }, { k: 'slug', l: 'الرابط (إنجليزي)', ltr: true }, { k: 'content', l: 'المحتوى', t: 'textarea', rows: 10 }, { k: 'active', l: 'الحالة', t: 'check', text: 'ظاهرة' }]} />}
+    {tab === 'categories' && <CrudPage key="c" path="categories" title="قسم" search={false} defaults={{ active: 1, sort: 0 }}
+      columns={[{ h: 'الاسم', k: 'name' }, { h: 'الرابط', r: r => <bdi>{r.slug}</bdi> }, { h: 'ترتيب', k: 'sort' }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهر</span> : <span className="badge">مخفي</span> }]}
+      fields={[{ k: 'name', l: 'الاسم' }, { k: 'slug', l: 'الرابط', ltr: true }, { k: 'sort', l: 'الترتيب', t: 'number' }, { k: 'active', l: 'الحالة', t: 'check', text: 'ظاهر' }]} />}
+  </>;
+}
+
+export function Backup() {
+  const [list, reload] = useLoad('/backups');
+  const toast = useToast();
+  const [ask, el] = useConfirm();
+  const create = async () => { try { await api('/backups', { method: 'POST', body: {} }); toast('تم إنشاء النسخة'); reload(); } catch (e) { toast(e.message, true); } };
+  const restore = b => ask(`استعادة النسخة ${b.name}؟ سيتم استبدال كل البيانات الحالية (يُنشأ نسخة تلقائية قبل الاستعادة).`, async () => { try { const r = await api(`/backups/${b.name}/restore`, { method: 'POST', body: { confirm: true } }); toast('تمت الاستعادة. نسخة ما قبل الاستعادة: ' + r.pre_restore); reload(); } catch (e) { toast(e.message, true); } });
+  const del = b => ask(`حذف ${b.name}؟`, async () => { await api(`/backups/${b.name}`, { method: 'DELETE' }); reload(); });
+  const upload = async e => { const f = e.target.files[0]; if (!f) return; try { await api('/backups/upload', { method: 'POST', body: await f.arrayBuffer(), raw: true }); toast('تم رفع النسخة'); reload(); } catch (x) { toast(x.message, true); } e.target.value = ''; };
+  return <>
+    <div className="card" style={{ padding: 14 }} >نسخة احتياطية تلقائية يومياً (آخر 14). النسخ تُحفظ داخل قاعدة البيانات، وننصح بتنزيل نسخة دورياً وحفظها خارج النظام.</div>
+    <div className="tools"><button className="btn" onClick={create}>+ نسخة احتياطية الآن</button><label className="btn ghost">رفع نسخة<input type="file" hidden accept=".gz" onChange={upload} /></label></div>
+    <Table rows={list} cols={[{ h: 'الاسم', r: r => <bdi>{r.name}</bdi> }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'الحجم', r: r => (r.size / 1024).toFixed(1) + ' KB' }, { h: '', r: r => <div className="row2"><a className="btn ghost sm" href={`/api/backups/${r.name}/download`}>تنزيل</a><button className="btn sm" onClick={() => restore(r)}>استعادة</button><button className="btn ghost sm" onClick={() => del(r)}>حذف</button></div> }]} />
+    {el}
+  </>;
+}
+
+export function Logs() {
+  const [q, setQ] = useState('');
+  const [rows] = useLoad(`/logs?limit=300&q=${encodeURIComponent(q)}`);
+  return <>
+    <div className="tools"><input className="input" placeholder="بحث (مستخدم، عملية، تفاصيل)" value={q} onChange={e => setQ(e.target.value)} /></div>
+    <Table rows={rows} cols={[{ h: 'الوقت', r: r => dt(r.created_at) }, { h: 'المستخدم', r: r => <bdi>{r.username}</bdi> }, { h: 'العملية', r: r => <span className="badge">{r.action}</span> }, { h: 'الكيان', r: r => `${r.entity || ''} ${r.entity_id || ''}` }, { h: 'تفاصيل', r: r => <span className="muted" style={{ fontSize: '.8rem' }}>{r.detail}</span> }, { h: 'IP', r: r => <bdi>{r.ip}</bdi> }]} />
+  </>;
+}
