@@ -1,0 +1,207 @@
+// Z.STORE storefront i18n: Arabic (default) + English, RTL/LTR aware.
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+
+const LangCtx = createContext(null);
+export const useLang = () => useContext(LangCtx);
+
+export function LangProvider({ children }) {
+  const [lang, setLang] = useState(() => { try { return localStorage.getItem('zs_lang') || 'ar'; } catch { return 'ar'; } });
+  useEffect(() => {
+    try { localStorage.setItem('zs_lang', lang); } catch {}
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [lang]);
+  const t = useCallback((k, vars) => {
+    let s = (DICT[lang] && DICT[lang][k]) ?? DICT.en[k] ?? k;
+    if (vars) for (const [kk, vv] of Object.entries(vars)) s = s.replace('{' + kk + '}', vv);
+    return s;
+  }, [lang]);
+  const value = { lang, ar: lang === 'ar', setLang, t };
+  return <LangCtx.Provider value={value}>{children}</LangCtx.Provider>;
+}
+
+export const DICT = {
+  ar: {
+    nav_home: 'الرئيسية', nav_offers: 'العروض', nav_repair: 'الصيانة', nav_warranty: 'الضمان', nav_contact: 'تواصل معنا',
+    nav_products: 'المنتجات', menu: 'القائمة', search_ph: 'ابحث عن منتج...', order_now: 'اطلب الآن', cart: 'السلة',
+    all_products: 'كل المنتجات', view_all: 'عرض كل المنتجات', offers: 'العروض', deals: 'أقوى التخفيضات', latest: 'وصل حديثاً',
+    about_more: 'اكتشف المزيد', location_title: 'موقعنا في دلجمون', contact_title: 'تواصل معنا',
+    shop_now: 'تسوق الآن', see_offer: 'شاهد العرض', out_of_stock: 'نفدت الكمية', in_stock: 'متوفر', only_left: 'متبقي {n} فقط',
+    warranty_m: 'ضمان {n} شهر', cond_new: 'جديد', cond_used: 'مستعمل', cond_refurbished: 'مجدد', new_warranty: 'جديد بضمان',
+    color: 'اللون', storage: 'السعة', add_to_cart: 'أضف إلى السلة', buy_now: 'اشتري الآن', order_wa: 'اطلب عبر واتساب',
+    added_toast: 'تمت الإضافة إلى السلة', related: 'منتجات مشابهة', browse: 'تصفح المنتجات', play_colors: 'عرض كل الألوان', pause: 'إيقاف',
+    cart_empty: 'السلة فارغة', total: 'الإجمالي', order_data: 'بيانات الطلب', name: 'الاسم', phone: 'رقم الهاتف',
+    address: 'العنوان', payment: 'طريقة الدفع', choose: 'اختر', notes: 'ملاحظات', confirm_order: 'تأكيد الطلب',
+    cod_note: 'الدفع عند الاستلام أو حسب الاتفاق. لا يتم خصم أي مبلغ أونلاين.',
+    order_received: 'تم استلام طلبك', order_no: 'رقم الطلب', order_confirm_note: 'سنتواصل معك لتأكيد الطلب. يمكنك أيضاً إرساله عبر واتساب لتسريع التأكيد.',
+    send_wa: 'إرسال عبر واتساب', continue_shopping: 'متابعة التسوق',
+    repair_title: 'خدمة الصيانة', track_title: 'تتبع حالة جهازك', track: 'تتبع', code_ph: 'كود الصيانة (REP-00001-123)',
+    phone_ph: 'رقم الهاتف المسجل', last_update: 'آخر تحديث', cost: 'التكلفة', paid: 'المدفوع',
+    request_repair: 'اطلب صيانة', device_ph: 'نوع الجهاز والعطل', send_request: 'إرسال الطلب', req_sent: 'تم إرسال طلبك وسنتواصل معك قريباً',
+    warranty_title: 'فحص الضمان', imei_ph: 'رقم IMEI', check: 'فحص', sold_at: 'تاريخ البيع', ends_at: 'ينتهي الضمان',
+    w_active: 'الضمان ساري', w_expired: 'انتهى الضمان',
+    contact_name: 'الاسم', contact_email: 'البريد الإلكتروني', contact_msg: 'رسالتك', send_msg: 'إرسال الرسالة',
+    msg_sent: 'تم إرسال رسالتك. شكراً لك!', msg_sent_sub: 'سنتواصل معك في أقرب وقت.',
+    f_search: 'بحث', f_search_ph: 'اسم المنتج', f_cat: 'التصنيف', f_brand: 'الماركة', f_cond: 'الحالة',
+    f_price: 'السعر (من - إلى)', f_in_stock: 'المتوفر فقط', f_offers: 'العروض فقط', f_clear: 'مسح الفلاتر', all: 'الكل',
+    n_products: '{n} منتج', sort_featured: 'الأكثر تميزاً', sort_newest: 'الأحدث', sort_price_asc: 'السعر: من الأقل', sort_price_desc: 'السعر: من الأعلى',
+    no_results: 'لا توجد منتجات مطابقة.', prev: 'السابق', next: 'التالي',
+    not_found: 'الصفحة غير موجودة', cat_not_found: 'القسم غير موجود', no_products_cat: 'لا توجد منتجات في هذا القسم حالياً.',
+    boot_error: 'تعذّر تحميل المتجر. تحقق من الاتصال ثم حاول مرة أخرى.', retry: 'إعادة المحاولة', load_error: 'حدث خطأ أثناء التحميل.',
+    quick_links: 'روابط سريعة', sections: 'الأقسام', follow_us: 'تابعنا على وسائل التواصل', rights: 'جميع الحقوق محفوظة.',
+    credit: 'تصميم م. محمود نجم وم. محمود أبو غازية',
+    wa_inquire: 'مرحباً، أريد الاستفسار', wa_order_product: 'مرحباً، أريد طلب منتج من Z.STORE', wa_hi: 'مرحباً',
+    hero_iphone_t: 'iPhone', hero_iphone_s: 'أحدث أجهزة آبل بضمان رسمي',
+    hero_samsung_t: 'اكتشف عالم سامسونج', hero_samsung_s: 'تسوق الآن من Z.STORE أفضل أجهزة سامسونج',
+    hero_xiaomi_t: 'عالم شاومي', hero_xiaomi_s: 'أقوى المواصفات بأفضل الأسعار',
+    hero_accessories_t: 'الإكسسوارات', hero_accessories_s: 'جرابات وشواحن وسماعات وساعات ذكية',
+    hero_parts_t: 'قطع الغيار', hero_parts_s: 'قطع غيار أصلية للصيانة',
+    hero_iphone_tag: 'أحدث أجهزة Apple بضمان رسمي', hero_samsung_tag: 'أحدث أجهزة Samsung بضمان الوكيل', hero_xiaomi_tag: 'أحدث أجهزة Xiaomi بأفضل سعر',
+    official_warranty: 'ضمان رسمي', best_prices: 'أفضل الأسعار', original_products: 'منتجات أصلية',
+    rs_received: 'تم الاستلام', rs_diagnosing: 'قيد الفحص', rs_waiting_parts: 'بانتظار قطع الغيار', rs_repairing: 'جاري الإصلاح',
+    rs_ready: 'جاهز للتسليم', rs_delivered: 'تم التسليم', rs_cancelled: 'ملغي',
+  },
+  en: {
+    nav_home: 'Home', nav_offers: 'Offers', nav_repair: 'Repair', nav_warranty: 'Warranty', nav_contact: 'Contact',
+    nav_products: 'Products', menu: 'Menu', search_ph: 'Search for a product...', order_now: 'Order Now', cart: 'Cart',
+    all_products: 'All Products', view_all: 'View all products', offers: 'Offers', deals: 'Top Deals', latest: 'Just Arrived',
+    about_more: 'Learn more', location_title: 'Our location in Delgemoun', contact_title: 'Contact Us',
+    shop_now: 'Shop Now', see_offer: 'See the offer', out_of_stock: 'Out of stock', in_stock: 'In stock', only_left: 'Only {n} left',
+    warranty_m: '{n} months warranty', cond_new: 'New', cond_used: 'Used', cond_refurbished: 'Refurbished', new_warranty: 'New with warranty',
+    color: 'Color', storage: 'Storage', add_to_cart: 'Add to Cart', buy_now: 'Buy Now', order_wa: 'Order via WhatsApp',
+    added_toast: 'Added to cart', related: 'Related products', browse: 'Browse products', play_colors: 'Play all colors', pause: 'Pause',
+    cart_empty: 'Your cart is empty', total: 'Total', order_data: 'Order details', name: 'Name', phone: 'Phone number',
+    address: 'Address', payment: 'Payment method', choose: 'Choose', notes: 'Notes', confirm_order: 'Confirm Order',
+    cod_note: 'Cash on delivery or by agreement. No online payment is charged.',
+    order_received: 'Order received', order_no: 'Order number', order_confirm_note: 'We will contact you to confirm the order. You can also send it via WhatsApp for faster confirmation.',
+    send_wa: 'Send via WhatsApp', continue_shopping: 'Continue shopping',
+    repair_title: 'Repair Service', track_title: 'Track your device', track: 'Track', code_ph: 'Repair code (REP-00001-123)',
+    phone_ph: 'Registered phone number', last_update: 'Last update', cost: 'Cost', paid: 'Paid',
+    request_repair: 'Request a repair', device_ph: 'Device type and issue', send_request: 'Send request', req_sent: 'Your request was sent, we will contact you soon',
+    warranty_title: 'Warranty Check', imei_ph: 'IMEI number', check: 'Check', sold_at: 'Sold on', ends_at: 'Warranty ends',
+    w_active: 'Warranty active', w_expired: 'Warranty expired',
+    contact_name: 'Name', contact_email: 'Email', contact_msg: 'Your message', send_msg: 'Send Message',
+    msg_sent: 'Message sent. Thank you!', msg_sent_sub: 'We will get back to you soon.',
+    f_search: 'Search', f_search_ph: 'Product name', f_cat: 'Category', f_brand: 'Brand', f_cond: 'Condition',
+    f_price: 'Price (min - max)', f_in_stock: 'In stock only', f_offers: 'Offers only', f_clear: 'Clear filters', all: 'All',
+    n_products: '{n} products', sort_featured: 'Featured', sort_newest: 'Newest', sort_price_asc: 'Price: low to high', sort_price_desc: 'Price: high to low',
+    no_results: 'No matching products.', prev: 'Previous', next: 'Next',
+    not_found: 'Page not found', cat_not_found: 'Category not found', no_products_cat: 'No products in this category yet.',
+    boot_error: 'Could not load the store. Check your connection and try again.', retry: 'Retry', load_error: 'Something went wrong while loading.',
+    quick_links: 'Quick Links', sections: 'Categories', follow_us: 'Follow us', rights: 'All rights reserved.',
+    credit: 'Designed by Eng. Mahmoud Negm & Mahmoud Abu Ghazia',
+    wa_inquire: 'Hello, I have a question', wa_order_product: 'Hello, I want to order a product from Z.STORE', wa_hi: 'Hello',
+    hero_iphone_t: 'iPhone', hero_iphone_s: "Apple's latest devices with official warranty",
+    hero_samsung_t: 'Discover Samsung', hero_samsung_s: 'Shop the best Samsung devices at Z.STORE',
+    hero_xiaomi_t: 'Xiaomi World', hero_xiaomi_s: 'Top specs at the best prices',
+    hero_accessories_t: 'Accessories', hero_accessories_s: 'Cases, chargers, earphones and smart watches',
+    hero_parts_t: 'Spare Parts', hero_parts_s: 'Genuine parts for repairs',
+    hero_iphone_tag: "Apple's latest devices with official warranty", hero_samsung_tag: "Samsung's latest devices with official warranty", hero_xiaomi_tag: "Xiaomi's latest devices at the best price",
+    official_warranty: 'Official warranty', best_prices: 'Best prices', original_products: 'Original products',
+    rs_received: 'Received', rs_diagnosing: 'Diagnosing', rs_waiting_parts: 'Waiting for parts', rs_repairing: 'Repairing',
+    rs_ready: 'Ready for pickup', rs_delivered: 'Delivered', rs_cancelled: 'Cancelled',
+  },
+};
+
+// ---- data translations (DB content is Arabic; EN shown when lang=en) ----
+export const CAT_EN = { iphone: 'iPhone', samsung: 'Samsung', xiaomi: 'Xiaomi', accessories: 'Accessories', parts: 'Spare Parts' };
+
+export const SERIES_EN = {
+  'شاشات الموبايلات': 'Screen Protectors', 'جرابات الموبايلات': 'Phone Cases', 'سماعات – Headphones': 'Headphones',
+  'الشواحن – Chargers': 'Chargers & Power', 'السمارت واتش': 'Smart Watches', 'منتجات أخرى': 'Other Products',
+};
+
+export const COLOR_AR = {
+  'Natural Titanium': 'تيتانيوم طبيعي', 'Black Titanium': 'تيتانيوم أسود', 'White Titanium': 'تيتانيوم أبيض', 'Blue Titanium': 'تيتانيوم أزرق',
+  'Desert Titanium': 'تيتانيوم صحراوي', 'Black': 'أسود', 'White': 'أبيض', 'Lavender': 'لافندر', 'Sage': 'أخضر مريمي', 'Pink': 'وردي',
+  'Teal': 'أخضر مزرق', 'Yellow': 'أصفر', 'Green': 'أخضر', 'Blue': 'أزرق', 'Red': 'أحمر', 'Midnight': 'كحلي', 'Purple': 'بنفسجي',
+  'Deep Purple': 'بنفسجي غامق', 'Gold': 'ذهبي', 'Silver': 'فضي', 'Space Black': 'أسود فلكي', 'Graphite': 'جرافيت', 'Sierra Blue': 'أزرق سييرا',
+  'Onyx Black': 'أسود أونيكس', 'Marble Gray': 'رمادي رخامي', 'Cobalt Violet': 'بنفسجي كوبالت', 'Amber Yellow': 'أصفر عنبري',
+  'Phantom Black': 'أسود فانتوم', 'Cream': 'كريمي', 'Awesome Navy': 'كحلي', 'Awesome Lilac': 'ليلكي', 'Iceblue': 'أزرق جليدي',
+  'Lemon': 'ليموني', 'Blue Black': 'أسود مزرق', 'Light Blue': 'أزرق فاتح', 'Dark Blue': 'أزرق غامق', 'Midnight Blue': 'أزرق ليلي',
+  'Waterfall Blue': 'أزرق شلال', 'Prism Silver': 'فضي منشوري', 'Mint': 'نعناعي', 'Bora Purple': 'بنفسجي بورا', 'Pink Gold': 'ذهبي وردي',
+  'Icy Blue': 'أزرق جليدي', 'Graygreen': 'رمادي مخضر', 'Beige': 'بيج', 'Gray': 'رمادي', 'Mocha Gold': 'ذهبي موكا',
+  'Silver Chrome': 'فضي كروم', 'Titan Black': 'أسود تيتان', 'Titan Gray': 'رمادي تيتان', 'Titan Blue': 'أزرق تيتان',
+  'Midnight Black': 'أسود ليلي', 'Ocean Blue': 'أزرق محيطي', 'Lime Green': 'أخضر ليموني', 'Mirage Purple': 'بنفسجي ميراج',
+  'Coral Purple': 'بنفسجي مرجاني', 'Clear': 'شفاف', 'Brown': 'بني', 'Army Green': 'أخضر عسكري', 'Orange': 'برتقالي',
+  'Space Black ': 'أسود فلكي', 'Cloud White': 'أبيض سحابي', 'Sky Blue': 'أزرق سماوي', 'Light Gold': 'ذهبي فاتح',
+  'Titanium Silverblue': 'تيتانيوم أزرق فضي', 'Titanium Whitesilver': 'تيتانيوم فضي أبيض', 'Titanium Gray': 'تيتانيوم رمادي',
+  'Icyblue': 'أزرق جليدي', 'Navy': 'كحلي', 'Silver Shadow': 'ظل فضي', 'Awesome Lightgray': 'رمادي فاتح', 'Awesome Graphite': 'جرافيت',
+  'Awesome Olive': 'زيتوني', 'Awesome Pink': 'وردي', 'Blue Shadow': 'ظل أزرق', 'Jetblack': 'أسود داكن', 'Coralred': 'أحمر مرجاني',
+  'Glacier Blue': 'أزرق جليدي',
+};
+
+export const NAME_EN = {
+  'شاشة حماية سيراميك iPhone 16 Pro': 'Ceramic Screen Protector for iPhone 16 Pro',
+  'شاشة حماية خصوصية iPhone 15': 'Privacy Screen Protector for iPhone 15',
+  'شاشة حماية زجاج Galaxy S24 Ultra': 'Glass Screen Protector for Galaxy S24 Ultra',
+  'شاشة حماية Redmi Note 14': 'Screen Protector for Redmi Note 14',
+  'جراب MagSafe شفاف iPhone 16 Pro': 'Clear MagSafe Case for iPhone 16 Pro',
+  'جراب جلد iPhone 15 Pro': 'Leather Case for iPhone 15 Pro',
+  'جراب Armor ضد الصدمات Galaxy S24 Ultra': 'Shockproof Armor Case for Galaxy S24 Ultra',
+  'جراب سيليكون أسود iPhone 17': 'Black Silicone Case for iPhone 17',
+  'سماعة بلوتوث Earbuds Air': 'Earbuds Air Bluetooth Earphones',
+  'سماعة رأس لاسلكية Over-Ear': 'Wireless Over-Ear Headphones',
+  'سماعة سلكية Type-C': 'Wired Type-C Earphones',
+  'سماعة رياضية Neckband': 'Neckband Sports Earphones',
+  'شاحن 20W Type-C أصلي': 'Original 20W Type-C Charger',
+  'شاحن 65W GaN ثلاثي المنافذ': '65W GaN 3-Port Charger',
+  'كابل Type-C إلى Lightning 1 متر': 'Type-C to Lightning Cable 1m',
+  'باور بانك 20000 mAh': '20000 mAh Power Bank',
+  'شاحن لاسلكي MagSafe 15W': 'MagSafe 15W Wireless Charger',
+  'ساعة ذكية Smart Watch Ultra': 'Smart Watch Ultra',
+  'ساعة ذكية Amoled Pro': 'Amoled Pro Smart Watch',
+  'ساعة ذكية Series 9': 'Series 9 Smart Watch',
+  'ساعة ذكية للأطفال مع تتبع': 'Kids Smart Watch with Tracking',
+  'شاحن سريع 25W Type-C': '25W Type-C Fast Charger',
+  'سماعة بلوتوث لاسلكية Pro': 'Pro Wireless Bluetooth Earphones',
+  'شاشة حماية زجاج 9H': '9H Glass Screen Protector',
+  'شاشة iPhone 11 (قطعة غيار)': 'iPhone 11 Screen (Spare Part)',
+  'جراب سيليكون iPhone 16': 'Silicone Case for iPhone 16',
+  'iPhone 15 Pro 256GB (مستعمل بحالة ممتازة)': 'iPhone 15 Pro 256GB (Used, excellent condition)',
+};
+
+export const STR_EN = {
+  'جهاز آيفون أصلي بضمان حقيقي. شاشة Super Retina ومعالج A-series سريع وكاميرا احترافية. الجهاز جديد بالكرتونة ويتم فحص رقم IMEI عند الشراء.':
+    'Genuine iPhone with a real warranty. Super Retina display, fast A-series chip and a pro camera. Brand new in box; the IMEI is checked at purchase.',
+  'جهاز سامسونج أصلي بضمان الوكيل. شاشة AMOLED بتردد عالٍ وأداء قوي وكاميرا متميزة وبطارية تدوم طوال اليوم.':
+    'Genuine Samsung device with official warranty. High-refresh AMOLED display, strong performance, a great camera and all-day battery.',
+  'جهاز شاومي أصلي بضمان حقيقي. أداء قوي وشاشة AMOLED وشحن سريع بأفضل سعر في فئته.':
+    'Genuine Xiaomi device with a real warranty. Strong performance, AMOLED display and fast charging at the best price in its class.',
+  'منتج أصلي مضمون من Z.STORE. الجودة عالية والسعر مناسب.': 'Genuine product guaranteed by Z.STORE. High quality at a fair price.',
+  'أحدث هاتف من آبل بشريحة A19 Pro وكاميرا احترافية.': "Apple's latest phone with the A19 Pro chip and a pro camera.",
+  'متجر الموبايلات والإلكترونيات': 'Mobile & Electronics Store',
+  'دلجمون، المنوفية، مصر': 'Delgemoun, Menoufia, Egypt', 'دلجمون، المنوفية': 'Delgemoun, Menoufia',
+  'يومياً 10 ص - 11 م': 'Daily 10 AM - 11 PM', '10 ص - 11 م': '10 AM - 11 PM',
+  'الفرع الرئيسي': 'Main Branch',
+  'ضمان على الأجهزة حسب المدة المحددة لكل منتج، ولا يشمل سوء الاستخدام.': 'Warranty on devices for the period stated per product; misuse is not covered.',
+  'نستقبل أجهزتك للصيانة ونتابع الحالة معك خطوة بخطوة.': 'We take in your devices for repair and track the status with you step by step.',
+  'أجهزة أصلية · ضمان حقيقي · صيانة متخصصة': 'Original devices · Real warranty · Specialized repair',
+  'كاش': 'Cash', 'فودافون كاش': 'Vodafone Cash', 'إنستا باي': 'InstaPay', 'فيزا': 'Visa', 'تقسيط': 'Installments',
+  'أفضل المنتجات وأحدث الموبايلات': 'The best products and the latest phones',
+  'iPhone 17 وصل': 'iPhone 17 has arrived',
+  'أحدث أجهزة آبل بضمان رسمي وأفضل سعر': "Apple's latest devices with official warranty and the best price",
+  'اكتشف عالم سامسونج': 'Discover the world of Samsung',
+  'Galaxy S24 وسلسلة Z Flip و Z Fold بأسعار خاصة': 'Galaxy S24 and the Z Flip & Z Fold series at special prices',
+  'عروض آيفون الحصرية': 'Exclusive iPhone offers',
+  'خصومات على iPhone 15 و iPhone 14 مع ضمان حقيقي وتقسيط متاح.': 'Discounts on iPhone 15 and iPhone 14 with a real warranty and installments available.',
+  'عروض سامسونج': 'Samsung offers',
+  'وفّر على Galaxy S24 وسلسلة A مع هدايا مجانية عند الشراء.': 'Save on Galaxy S24 and the A series with free gifts on purchase.',
+  'عروض الإكسسوارات': 'Accessories offers',
+  'اشترِ جهازاً واحصل على خصم على الجراب والشاحن والسماعة.': 'Buy a device and get a discount on the case, charger and earphones.',
+  'صيانة بضمان': 'Repair with warranty', 'تابع حالة جهازك أونلاين': 'Track your device status online',
+  'تسوق الآن': 'Shop Now', 'شاهد العرض': 'See the offer',
+};
+
+export const PAGES_EN = {
+  about: { title: 'About Us', content: 'Z.STORE is a store specialized in mobiles, electronics, accessories and repair services.\nWe offer genuine devices with a real warranty at fair prices, with a specialized repair team and fast customer service.\nWe make sure you get the right device at the best price and quality, and we follow up with you after the sale.' },
+  warranty: { title: 'Warranty Policy', content: 'We provide a warranty on all devices for the period stated on each product page.\nThe warranty starts from the invoice date and can be verified by IMEI on the warranty check page.\nThe warranty does not cover breakage, liquids or misuse.' },
+  shipping: { title: 'Shipping & Delivery', content: 'We deliver to all governorates.\nOrders are confirmed by phone before shipping; you can pay on delivery or via e-wallets.\nDelivery takes 1 to 3 business days depending on the area.' },
+  returns: { title: 'Exchange & Returns', content: 'You can exchange or return a product within 14 days of delivery, provided it is in its original condition with the box and accessories.\nActivated devices undergo a technical inspection before exchange.\nFor questions, contact us via WhatsApp or phone.' },
+};
+
+// Translate known Arabic CMS page titles in the footer/nav when English is active.
+export function usePageTitle(p) {
+  const { ar } = useLang();
+  return !ar && p && PAGES_EN[p.slug] ? PAGES_EN[p.slug].title : p?.title;
+}

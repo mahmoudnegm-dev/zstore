@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const db = require('./db');
+const { colorImages } = require('./color-images');
 const auth = require('./auth');
 const { requirePerm: P, requireAuth } = auth;
 
@@ -662,7 +663,7 @@ const pub = express.Router();
 wrapRoutes(pub);
 const pubProduct = (p, full) => {
   const o = { id: p.id, name: p.name, brand: p.brand, category_id: p.category_id, category_name: p.category_name, price: p.price, old_price: p.old_price, image: p.image, condition: p.condition, warranty_months: p.warranty_months, is_new: p.is_new, featured: p.featured, in_stock: p.stock > 0, stock: Math.min(p.stock, 10) };
-  if (full) { o.description = p.description; o.colors = (p.colors || '').split(',').map(s => s.trim()).filter(Boolean); o.storages = (p.storages || '').split(',').map(s => s.trim()).filter(Boolean); try { o.specs = JSON.parse(p.specs || '[]'); } catch (_) { o.specs = []; } try { o.gallery = JSON.parse(p.gallery || '[]'); } catch (_) { o.gallery = []; } }
+  if (full) { o.description = p.description; o.colors = (p.colors || '').split(',').map(s => s.trim()).filter(Boolean); o.storages = (p.storages || '').split(',').map(s => s.trim()).filter(Boolean); try { o.specs = JSON.parse(p.specs || '[]'); } catch (_) { o.specs = []; } try { o.gallery = JSON.parse(p.gallery || '[]'); } catch (_) { o.gallery = []; } o.color_images = colorImages(p.name, p.image, o.colors); }
   return o;
 };
 pub.get('/settings', async (req, res) => res.json({ ...(await publicSettings()), branches: await db.all('SELECT id,name,address,phone,map_url,hours FROM branches WHERE active=1 ORDER BY id') }));

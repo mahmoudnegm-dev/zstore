@@ -89,9 +89,57 @@ async function priceFix(db) {
   for (const [name, im] of Object.entries(map)) await db.run('UPDATE products SET image=? WHERE name=?', img(im), name);
   await db.run("INSERT INTO settings(k,v) VALUES('catalog_v2_prices',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
 }
+
+// v3: newest 2025-2026 flagships at realistic Egyptian retail prices (referenced from public Amazon.eg listings,
+// December 2025), realistic price corrections for existing models, and color options for accessories.
+// Idempotent via settings key `catalog_v3`; product inserts are additionally guarded by name.
+async function v3(ctx) {
+  const { db, addDevices } = ctx;
+  if (await db.get("SELECT v FROM settings WHERE k='catalog_v3'")) return;
+  const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
+  // price corrections for existing models (Amazon.eg / Egyptian retail, Dec 2025)
+  const fixes = [
+    ['iPhone 17 Pro Max 256GB', 92999, 97999], ['iPhone 17 Pro 256GB', 91999, 96999], ['iPhone 17 256GB', 73999, 77999],
+    ['Samsung Galaxy S24 Ultra 512GB', 62999, 67999], ['Samsung Galaxy S24 Plus 256GB', 49999, 53999], ['Samsung Galaxy S24 256GB', 43999, 46999],
+    ['Samsung Galaxy S23 256GB', 34999, 37999], ['Samsung Galaxy Z Fold 5 256GB', 69999, 74999], ['Samsung Galaxy Z Flip 5 256GB', 37999, 40999],
+    ['Samsung Galaxy Z Fold 4 256GB', 47999, 51999], ['Samsung Galaxy Z Flip 4 128GB', 24999, 26999],
+  ];
+  for (const [name, price, old] of fixes) { await db.run('UPDATE products SET price=?, old_price=?, cost=ROUND(?*0.9) WHERE name=?', price, old, price, name); }
+  // newest models (only models with verifiable public prices are listed)
+  const newPhones = [
+    ['iPhone Air 256GB', 'Apple', 'iphone', 71999, 76999, 'Space Black,Cloud White,Sky Blue,Light Gold', '256GB,512GB', 'ip-midnight'],
+    ['Samsung Galaxy S25 Ultra 512GB', 'Samsung', 'samsung', 69999, 74999, 'Titanium Black,Titanium Gray,Titanium Whitesilver,Titanium Silverblue', '256GB,512GB,1TB', 'sg-black'],
+    ['Samsung Galaxy S25 256GB', 'Samsung', 'samsung', 40999, 43999, 'Icyblue,Mint,Navy,Silver Shadow', '256GB,512GB', 'sg-blue'],
+    ['Samsung Galaxy A56 256GB', 'Samsung', 'samsung', 24999, 26999, 'Awesome Graphite,Awesome Lightgray,Awesome Olive,Awesome Pink', '256GB', 'sg-violet'],
+    ['Samsung Galaxy Z Fold 7 512GB', 'Samsung', 'samsung', 99999, 107999, 'Blue Shadow,Jetblack,Silver Shadow', '256GB,512GB,1TB', 'fold-blue'],
+    ['Samsung Galaxy Z Flip 7 256GB', 'Samsung', 'samsung', 46999, 49999, 'Blue Shadow,Coralred,Jetblack,Mint', '256GB,512GB', 'flip-blueshadow'],
+    ['Xiaomi 15 512GB', 'Xiaomi', 'xiaomi', 28999, 30999, 'Black,White,Green', '256GB,512GB', 'mi-white'],
+    ['Xiaomi Redmi Note 15 Pro 256GB', 'Xiaomi', 'xiaomi', 23999, 25999, 'Titanium,Black,White,Blue', '256GB,512GB', 'mi-titan'],
+    ['Xiaomi POCO F7 256GB', 'Xiaomi', 'xiaomi', 17999, 19999, 'Black,White,Silver', '256GB,512GB', 'mi-black'],
+  ];
+  let imeiN = 469900000000000 + (Date.now() % 100000) * 10;
+  for (const [name, brand, slug, price, old, colors, storages, image] of newPhones) {
+    if (await db.get('SELECT 1 FROM products WHERE name=?', name)) continue;
+    const cost = Math.round(price * 0.9);
+    const r = await db.run('INSERT INTO products(name,brand,category_id,description,colors,storages,price,old_price,cost,stock,min_stock,warranty_months,`condition`,image,track_imei,featured,is_new,active) VALUES(?,?,?,?,?,?,?,?,?,0,1,12,\'new\',?,1,1,1,1)',
+      name, brand, cats[slug], DESC[slug], colors, storages, price, old, cost, img(image));
+    await addDevices(r.insertId, Array.from({ length: 3 }, () => String(imeiN++)), cost, colors.split(',')[0], storages.split(',')[0], null, null, 'catalog_v3');
+  }
+  // color options for accessories
+  const accColors = {
+    'سماعة بلوتوث Earbuds Air': 'White,Black', 'سماعة بلوتوث لاسلكية Pro': 'Black,White', 'سماعة رأس لاسلكية Over-Ear': 'Black,White',
+    'شاحن 20W Type-C أصلي': 'White,Black', 'شاحن سريع 25W Type-C': 'White,Black', 'شاحن 65W GaN ثلاثي المنافذ': 'Black,White',
+    'جراب MagSafe شفاف iPhone 16 Pro': 'Clear,Black', 'جراب جلد iPhone 15 Pro': 'Brown,Black', 'جراب Armor ضد الصدمات Galaxy S24 Ultra': 'Army Green,Black', 'جراب سيليكون أسود iPhone 17': 'Black,Clear',
+    'ساعة ذكية Smart Watch Ultra': 'Orange,Black', 'ساعة ذكية Amoled Pro': 'Black,Silver', 'ساعة ذكية Series 9': 'Silver,Black', 'ساعة ذكية للأطفال مع تتبع': 'Green,Black',
+  };
+  for (const [name, colors] of Object.entries(accColors)) await db.run('UPDATE products SET colors=? WHERE name=?', colors, name);
+  await db.run("INSERT INTO settings(k,v) VALUES('catalog_v3',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+}
+
 async function sync(ctx) {
   const { db, addDevices, move } = ctx;
   await priceFix(db);
+  await v3(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
