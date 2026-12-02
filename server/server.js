@@ -663,7 +663,7 @@ let catalogRan = false;
 let catalogRunning = null;
 async function ensureCatalog() {
   if (catalogRan) return;
-  if (!catalogRunning) catalogRunning = require('./catalog').sync({ db, addDevices, move }).then(() => { catalogRan = true; }).catch(e => console.error('catalog sync failed', e.message)).finally(() => { catalogRunning = null; });
+  if (!catalogRunning) catalogRunning = require('./catalog').sync({ db, addDevices, move, recalcStock }).then(() => { catalogRan = true; }).catch(e => console.error('catalog sync failed', e.message)).finally(() => { catalogRunning = null; });
   await catalogRunning;
 }
 
@@ -746,17 +746,6 @@ pub.post('/warranty/check', limit(20, 3600e3), h(async (req, res) => {
   if (!r) throw new HttpError(404, 'لا يوجد جهاز مباع بهذا الرقم');
   const end = new Date(r.created_at.replace(' ', 'T')); end.setMonth(end.getMonth() + (r.warranty_months || 0));
   res.json({ name: r.name, imei: r.imei, sold_at: r.created_at.slice(0, 10), warranty_months: r.warranty_months, ends_at: end.toLocaleDateString('sv-SE'), active: end >= new Date() });
-}));
-pub.get('/catalog-diag-2026', h(async (req, res) => {
-  const names = ['iPhone Air 256GB', 'Samsung Galaxy S25 Ultra 512GB', 'Xiaomi Redmi Note 15 Pro 256GB'];
-  const out = [];
-  for (const n of names) {
-    const p = await db.get('SELECT id, track_imei, stock FROM products WHERE name=?', n);
-    if (!p) { out.push({ n, missing: true }); continue; }
-    const devs = await db.all('SELECT imei, status FROM devices WHERE product_id=?', p.id);
-    out.push({ n, id: p.id, track_imei: p.track_imei, stock: p.stock, devices: devs });
-  }
-  res.json(out);
 }));
 app.use('/api/public', pub);
 

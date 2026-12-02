@@ -153,11 +153,26 @@ async function v4(ctx) {
   await db.run("INSERT INTO settings(k,v) VALUES('catalog_v4',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
 }
 
+
+// v5: v3 phones whose devices were inserted by a frozen run never got recalcStock - recount them.
+async function v5(ctx) {
+  const { db, recalcStock } = ctx;
+  if (!recalcStock) return;
+  if (await db.get("SELECT v FROM settings WHERE k='catalog_v5'")) return;
+  const names = ['iPhone Air 256GB', 'Samsung Galaxy S25 Ultra 512GB', 'Samsung Galaxy S25 256GB', 'Samsung Galaxy A56 256GB', 'Samsung Galaxy Z Fold 7 512GB', 'Samsung Galaxy Z Flip 7 256GB', 'Xiaomi 15 512GB', 'Xiaomi Redmi Note 15 Pro 256GB', 'Xiaomi POCO F7 256GB'];
+  for (const name of names) {
+    const p = await db.get('SELECT id FROM products WHERE name=?', name);
+    if (p) await recalcStock(p.id);
+  }
+  await db.run("INSERT INTO settings(k,v) VALUES('catalog_v5',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+}
+
 async function sync(ctx) {
-  const { db, addDevices, move } = ctx;
+  const { db, addDevices, move, recalcStock } = ctx;
   await priceFix(db);
   await v3(ctx);
   await v4(ctx);
+  await v5(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
