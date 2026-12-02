@@ -31,6 +31,8 @@ const REAL = {
   60010: { main: 'x-poco-f7-0', colors: {}, gallery: [] },
   30040: { main: 'x-poco-x7-pro-0', colors: {}, gallery: [] },
   30038: { main: 'x-poco-m7-1', colors: {}, gallery: [] },
+  60005: { main: 's-a56', colors: {}, gallery: [] },
+  30039: { main: 'x-poco-m7-pro', colors: {}, gallery: [] },
   60006: { main: 's-fold7-navy', colors: { 'blue shadow': 's-fold7-navy', blue: 's-fold7-navy', 'silver shadow': 's-fold7-silver', silver: 's-fold7-silver', jetblack: 's-fold7-black', black: 's-fold7-black', mint: 's-fold7-mint' }, gallery: [] },
   60007: { main: 's-flip7-blue', colors: { 'blue shadow': 's-flip7-blue', blue: 's-flip7-blue', jetblack: 's-flip7-black', black: 's-flip7-black', coralred: 's-flip7-coral', coral: 's-flip7-coral', mint: 's-flip7-mint' }, gallery: [] },
 };

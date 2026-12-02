@@ -37,4 +37,4 @@ Source: product images on https://www.mi.com/global/product/{xiaomi-15, xiaomi-1
 The files in `apps/store/public/real/cut/` are the sources above with the background removed (rembg/u2net) and cropped to the phone, so every card has the same look. Apple's license asks for unaltered use; this is only acceptable for the non-commercial portfolio demo. Replace everything with shop-owned photos before commercial use.
 
 ## Models without a real photo (still generated renders)
-Galaxy S24 Plus, A56, Z Fold 5, Z Flip 5, iPhone 15 Pro Max, POCO M6, M6 Pro, M7 Pro, and all accessories.
+Galaxy S24 Plus, Z Fold 5, Z Flip 5, iPhone 15 Pro Max, POCO M6, POCO M6 Pro, and all accessories. (A56 comes from the Samsung press kit, POCO M7 Pro from mi.com.)
