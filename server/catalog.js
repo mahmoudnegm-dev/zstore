@@ -85,6 +85,8 @@ const DESC = {
 async function priceFix(db) {
   if (await db.get("SELECT v FROM settings WHERE k='catalog_v2_prices'")) return;
   for (const [name, price, old] of [['Samsung Galaxy S24 Ultra 512GB', 112000, 118000], ['Xiaomi Redmi Note 14 Pro 256GB', 10499, 11500]]) await db.run('UPDATE products SET price=?, old_price=? WHERE name=?', price, old, name);
+  const map = { 'iPhone 17 Pro Max 256GB': 'ip-black', 'iPhone 16 128GB': 'ip-blue', 'iPhone 15 Pro 256GB (مستعمل بحالة ممتازة)': 'ip-natural', 'Samsung Galaxy S24 Ultra 512GB': 'sg-black', 'Samsung Galaxy S24 FE 256GB': 'sg-violet', 'Xiaomi Redmi Note 14 Pro 256GB': 'mi-green', 'Xiaomi 14T 512GB': 'mi-blue', 'شاحن سريع 25W Type-C': 'chg-white', 'جراب سيليكون iPhone 16': 'case-black', 'سماعة بلوتوث لاسلكية Pro': 'buds-black', 'شاشة حماية زجاج 9H': 'prot-1', 'شاشة iPhone 11 (قطعة غيار)': 'prot-2' };
+  for (const [name, im] of Object.entries(map)) await db.run('UPDATE products SET image=? WHERE name=?', img(im), name);
   await db.run("INSERT INTO settings(k,v) VALUES('catalog_v2_prices',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
 }
 async function sync(ctx) {
