@@ -93,7 +93,6 @@ function Carousel({ children, label, speed = 40 }) {
   }, [n]);
   useEffect(() => {
     const el = ref.current; if (!el || !loop) return;
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const setA = el.querySelector('[data-set="a"]');
     const half = () => setA.offsetWidth + parseFloat(getComputedStyle(el).columnGap || 18);
     let pos = half(); el.scrollLeft = pos;
@@ -105,7 +104,7 @@ function Carousel({ children, label, speed = 40 }) {
       else {
         pos -= speed * dt / 1000;
         if (pos <= 0) pos += h; else if (pos >= h * 2) pos -= h;
-        el.scrollLeft = pos;
+        const r = Math.round(pos); if (el.scrollLeft !== r) el.scrollLeft = r;
       }
       if (paused.current && (el.scrollLeft <= 0 || el.scrollLeft >= h * 2 - el.clientWidth)) { pos = el.scrollLeft <= 0 ? h : el.scrollLeft - h; el.scrollLeft = pos; }
       raf = requestAnimationFrame(tick);
@@ -118,8 +117,8 @@ function Carousel({ children, label, speed = 40 }) {
   useEffect(() => () => clearTimeout(resumeT.current), []);
   const by = d => { const el = ref.current; if (el) { hold(); el.scrollBy({ left: d * Math.max(232, el.clientWidth * 0.55), behavior: 'smooth' }); release(2500); } };
   return (
-    <div className={'car' + (loop ? ' marquee' : '')} onMouseEnter={hold} onMouseLeave={() => release(0)}
-      onTouchStart={hold} onTouchEnd={() => release(2500)} onFocus={hold} onBlur={() => release(0)}>
+    <div className={'car' + (loop ? ' marquee' : '')} onPointerEnter={e => { if (e.pointerType === 'mouse') hold(); }} onPointerLeave={e => { if (e.pointerType === 'mouse') release(0); }}
+      onTouchStart={hold} onTouchEnd={() => release(2500)} onTouchCancel={() => release(2500)} onFocus={e => { if (e.target.matches && e.target.matches(':focus-visible')) hold(); }} onBlur={() => release(0)}>
       <button className="carr prev" onClick={() => by(-1)} aria-label="Previous"><Icon n="arrowl" /></button>
       <div className="track" ref={ref} role="list" aria-label={label}>
         <div className="set" data-set="a">{kids}</div>
