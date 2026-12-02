@@ -56,9 +56,9 @@ const up = async name => (await call('POST', '/upload', { data: img(name) })).ur
   await call('PUT', `/repairs/${rep.id}`, { status: 'repairing' });
   const today = new Date().toLocaleDateString('sv-SE');
   for (const [category, amount, note] of [['إيجار', 2500, 'إيجار المحل'], ['كهرباء ومياه', 400, ''], ['رواتب', 1500, 'راتب كاشير']]) await call('POST', '/expenses', { category, amount, note, date: today });
-  await call('POST', '/users', { username: 'cashier', name: 'كاشير تجريبي', password: 'Cashier@123', role: 'cashier' });
-  await call('POST', '/users', { username: 'manager', name: 'مدير المحل', password: 'Manager@123', role: 'manager' });
-  await call('POST', '/users', { username: 'tech', name: 'فني الصيانة', password: 'Tech@12345', role: 'technician' });
+  await call('POST', '/users', { username: 'cashier', name: 'كاشير تجريبي', password: require('crypto').randomBytes(12).toString('base64url') + 'aA1', role: 'cashier' });
+  await call('POST', '/users', { username: 'manager', name: 'مدير المحل', password: require('crypto').randomBytes(12).toString('base64url') + 'aA1', role: 'manager' });
+  await call('POST', '/users', { username: 'tech', name: 'فني الصيانة', password: require('crypto').randomBytes(12).toString('base64url') + 'aA1', role: 'technician' });
   await call('POST', '/backups', {});
-  console.log('Demo data loaded. Demo users: manager/Manager@123, cashier/Cashier@123, tech/Tech@12345');
+  console.log('Demo data loaded. Demo users (manager, cashier, tech) were created with random passwords; reset them from the Users page.');
 })().catch(e => { console.error('Seed failed:', e.message); process.exit(1); });
