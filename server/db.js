@@ -52,7 +52,7 @@ async function setSetting(k, v) { await run('INSERT INTO settings(k,v) VALUES(?,
 let ready;
 function init() {
   if (!ready) ready = (async () => {
-    if (!process.env.DATABASE_URL) { // local/XAMPP convenience: create the database if it does not exist
+    if (!process.env.DATABASE_URL && process.env.DB_SSL !== 'true') { // local/XAMPP convenience: create the database if it does not exist
       const c = config(); const conn = await mysql.createConnection({ host: c.host, port: c.port, user: c.user, password: c.password });
       await conn.query(`CREATE DATABASE IF NOT EXISTS \`${c.database.replace(/[^\w]/g, '')}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`); await conn.end();
     }
