@@ -136,10 +136,28 @@ async function v3(ctx) {
   await db.run("INSERT INTO settings(k,v) VALUES('catalog_v3',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
 }
 
+
+// v4: self-healing pass - any v3 phone left without its IMEI devices (a frozen serverless run) gets them.
+async function v4(ctx) {
+  const { db, addDevices } = ctx;
+  if (await db.get("SELECT v FROM settings WHERE k='catalog_v4'")) return;
+  const names = ['iPhone Air 256GB', 'Samsung Galaxy S25 Ultra 512GB', 'Samsung Galaxy S25 256GB', 'Samsung Galaxy A56 256GB', 'Samsung Galaxy Z Fold 7 512GB', 'Samsung Galaxy Z Flip 7 256GB', 'Xiaomi 15 512GB', 'Xiaomi Redmi Note 15 Pro 256GB', 'Xiaomi POCO F7 256GB'];
+  let imeiN = 479900000000000 + (Date.now() % 100000) * 10;
+  for (const name of names) {
+    const p = await db.get('SELECT id, cost, colors, storages FROM products WHERE name=?', name);
+    if (!p) continue;
+    const n = Number((await db.get('SELECT COUNT(*) n FROM devices WHERE product_id=?', p.id)).n || 0);
+    if (n >= 3) continue;
+    await addDevices(p.id, Array.from({ length: 3 - n }, () => String(imeiN++)), p.cost, (p.colors || '').split(',')[0], (p.storages || '').split(',')[0], null, null, 'catalog_v4');
+  }
+  await db.run("INSERT INTO settings(k,v) VALUES('catalog_v4',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+}
+
 async function sync(ctx) {
   const { db, addDevices, move } = ctx;
   await priceFix(db);
   await v3(ctx);
+  await v4(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
