@@ -409,7 +409,7 @@ function Product() {
       <div className="container pd rtl">
         <div className="gal"><div className="main"><Img src={imgs[img]} alt={p.name} /></div>{imgs.length > 1 && <div className="thumbs">{imgs.map((s, k) => <img key={k} src={s} className={k === img ? 'on' : ''} onClick={() => setImg(k)} alt="" />)}</div>}</div>
         <div>
-          <span className="muted">{p.category_name} · {p.brand}</span>
+          <span className="muted">{p.category_name}{p.brand && p.brand !== p.category_name ? " · " + p.brand : ""}</span>
           <h1 style={{ margin: '6px 0 12px' }}>{p.name}</h1>
           <div className="price" style={{ fontSize: '1.8rem' }}>{money(p.price)}{off > 0 && <><s>{money(p.old_price)}</s> <span className="tag sale">-{off}%</span></>}</div>
           <p><span className={'badge ' + (p.in_stock ? 'ok' : 'bad')}>{p.in_stock ? (p.stock <= 3 ? `متبقي ${p.stock} فقط` : 'متوفر') : 'نفدت الكمية'}</span> {p.warranty_months > 0 && <span className="badge ok">ضمان {p.warranty_months} شهر</span>} <span className="badge">{p.condition === 'new' ? 'جديد' : p.condition === 'used' ? 'مستعمل' : 'مجدد'}</span></p>
