@@ -8,14 +8,10 @@ import { VIDEOS } from './videos.jsx';
 const Ctx = createContext(null);
 const useShop = () => useContext(Ctx);
 
-function Logo() {
+function Logo({ light }) {
   return (
-    <Link to="/" className="logo" aria-label="Z.STORE">
-      <svg className="zmark" viewBox="0 0 40 40" width="30" height="30" aria-hidden="true">
-        <defs><linearGradient id="zg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#e9f53f"/><stop offset=".55" stopColor="#f5c61b"/><stop offset="1" stopColor="#e8a012"/></linearGradient></defs>
-        <path d="M6 5h28l-16 16h16v6H10l16-16H6z" fill="url(#zg)" stroke="#8a6d00" strokeWidth="1.6" strokeLinejoin="round" transform="translate(0,3)"/>
-      </svg>
-      <span>Z.STORE</span>
+    <Link to="/" className={'logo wordmark' + (light ? ' light' : '')} aria-label="Z.STORE">
+      <span className="wm-z">Z</span><span className="wm-dot">.</span><span className="wm-rest">STORE</span>
     </Link>
   );
 }
@@ -275,7 +271,7 @@ function Footer() {
   const fb = settings.facebook, wa = waLink(settings, t('wa_hi'));
   return (
     <footer className="site"><div className="container">
-      <div className="brand">Z.STORE</div>
+      <div className="brand"><Logo light /></div>
       <p className="tl">{tr(settings.footer_text || settings.tagline)}</p>
       <div className="cols">
         <div><h4>{t('quick_links')}</h4><Link to="/">{t('nav_home')}</Link><Link to="/offers">{t('nav_offers')}</Link><Link to="/warranty">{t('warranty_title')}</Link><Link to="/contact">{t('nav_contact')}</Link>{pages.map(p => <PageLink key={p.slug} p={p} />)}</div>
@@ -340,19 +336,27 @@ function Hero({ slides }) {
   const { t } = useLang();
   const { tr } = useShop();
   const [i, setI] = useState(0);
+  const vref = useRef(null);
   const nav = useNavigate();
   const count = slides.length;
-  useEffect(() => { if (count < 2) return; const tm = setInterval(() => setI(x => (x + 1) % count), 5500); return () => clearInterval(tm); }, [count]);
+  const SEG = 4; // seconds per scene in /videos/home-hero.mp4
+  useEffect(() => {
+    const v = vref.current; if (!v || count < 1) return;
+    const on = () => setI(Math.floor(v.currentTime / SEG) % count);
+    v.addEventListener('timeupdate', on);
+    return () => v.removeEventListener('timeupdate', on);
+  }, [count]);
+  const seek = k => { const v = vref.current; if (v) { v.currentTime = k * SEG + 0.05; v.play && v.play().catch(() => {}); } setI(k); };
   if (!count) return null;
   return (
-    <section className="hero">
-      {slides.map((h, k) => <div key={k} className={'slide' + (k === i ? ' on' : '')} style={{ backgroundImage: `url(${h.image})` }} />)}
-      <div className="txt">
+    <section className="hero vhero">
+      <video ref={vref} className="hvid" src="/videos/home-hero.mp4" poster="/banners/hero-poster.jpg" autoPlay muted loop playsInline preload="auto" aria-hidden="true" />
+      <div className="txt" key={i}>
         <h1 dir="auto">{tr(slides[i].title)}</h1><p dir="auto">{tr(slides[i].subtitle)}</p>
         {slides[i].link && <button className="btn" onClick={() => nav(slides[i].link)}>{tr(slides[i].button_text) || t('shop_now')}</button>}
       </div>
-      {count > 1 && <><button className="arr l" onClick={() => setI((i + count - 1) % count)} aria-label="Previous"><Icon n="arrowl" /></button><button className="arr r" onClick={() => setI((i + 1) % count)} aria-label="Next"><Icon n="arrowr" /></button>
-        <div className="dots">{slides.map((_, k) => <i key={k} className={k === i ? 'on' : ''} onClick={() => setI(k)} />)}</div></>}
+      {count > 1 && <><button className="arr l" onClick={() => seek((i + count - 1) % count)} aria-label="Previous"><Icon n="arrowl" /></button><button className="arr r" onClick={() => seek((i + 1) % count)} aria-label="Next"><Icon n="arrowr" /></button>
+        <div className="dots">{slides.map((_, k) => <i key={k} className={k === i ? 'on' : ''} onClick={() => seek(k)} />)}</div></>}
     </section>
   );
 }
