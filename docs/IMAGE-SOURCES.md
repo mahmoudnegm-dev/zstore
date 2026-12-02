@@ -27,5 +27,14 @@ Source: https://news.samsung.com/global/ . Terms: https://news.samsung.com/globa
 - s-flip7-*: "Samsung Galaxy Z Flip7: a pocket-sized AI powerhouse..." (Jul 2025)
 - s-a56-lineup: "Samsung marks a step forward with AI for everyone... Galaxy A56 5G" (Mar 2025)
 
+## Samsung Mobile Press media assets (non-commercial use)
+Source: https://www.samsungmobilepress.com/media-assets/{galaxy-s25-ultra, galaxy-s25, galaxy-s24-ultra, galaxy-a55-5g} . (c) Samsung Electronics. Cut-outs: s-s25u, s-s25, s-s24u, s-a55-*. Fold4/Flip4 (s-fold4-*, s-flip4-*) come from the Samsung Newsroom Galaxy Z Flip4/Fold4 launch article (Aug 2022).
+
+## Xiaomi global product pages (non-commercial use)
+Source: product images on https://www.mi.com/global/product/{xiaomi-15, xiaomi-15-ultra, xiaomi-15t, xiaomi-15t-pro, xiaomi-14t-pro, redmi-note-14, redmi-note-14-pro-5g, redmi-note-14-pro-plus-5g, redmi-note-15-pro-5g, redmi-13, redmi-13c, poco-f7, poco-x7-pro, poco-m7} . (c) Xiaomi. Files: x-*.
+
+## Processing
+The files in `apps/store/public/real/cut/` are the sources above with the background removed (rembg/u2net) and cropped to the phone, so every card has the same look. Apple's license asks for unaltered use; this is only acceptable for the non-commercial portfolio demo. Replace everything with shop-owned photos before commercial use.
+
 ## Models without a real photo (still generated renders)
-Galaxy S25 Ultra, S25, S24 Ultra, S24 Plus, A55, Z Fold 5/4, Z Flip 5/4, iPhone 16 Pro Max colours, all Xiaomi/Redmi/POCO models, and accessories. No free real photo was found for them. Generated images should follow the real design and be replaced when real photos are available.
+Galaxy S24 Plus, A56, Z Fold 5, Z Flip 5, iPhone 15 Pro Max, POCO M6, M6 Pro, M7 Pro, and all accessories.
