@@ -167,12 +167,29 @@ async function v5(ctx) {
   await db.run("INSERT INTO settings(k,v) VALUES('catalog_v5',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
 }
 
+// v6: storefront no longer has a Repair page; clean the texts and deactivate the repair promo banner (once per database)
+async function v6(ctx) {
+  const { db } = ctx;
+  if (await db.get("SELECT 1 FROM settings WHERE k='text_v6'")) return;
+  await db.run("UPDATE banners SET active=0 WHERE link='/repair'");
+  const pg = await db.get("SELECT content FROM pages WHERE slug='about'");
+  if (pg && pg.content) {
+    const c = pg.content.replace('والإكسسوارات وخدمات الصيانة.', 'والإكسسوارات.').replace('، مع فريق صيانة متخصص وخدمة عملاء سريعة.', '، مع خدمة عملاء سريعة.');
+    await db.run("UPDATE pages SET content=? WHERE slug='about'", c);
+  }
+  for (const k of ['footer_text', 'tagline']) {
+    const r = await db.get('SELECT v FROM settings WHERE k=?', k);
+    if (r && r.v && r.v.includes('صيانة')) await db.run('UPDATE settings SET v=? WHERE k=?', r.v.replace('صيانة متخصصة', 'أسعار مناسبة'), k);
+  }
+  await db.run("INSERT INTO settings(k,v) VALUES('text_v6','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
+}
 async function sync(ctx) {
   const { db, addDevices, move, recalcStock } = ctx;
   await priceFix(db);
   await v3(ctx);
   await v4(ctx);
   await v5(ctx);
+  await v6(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
