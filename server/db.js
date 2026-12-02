@@ -57,7 +57,12 @@ function init() {
       await conn.query(`CREATE DATABASE IF NOT EXISTS \`${c.database.replace(/[^\w]/g, '')}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`); await conn.end();
     }
     const sql = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
-    for (const stmt of sql.split(/;\s*\n/).map(s => s.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean)) await run(stmt);
+    const stmts = sql.split(/;\s*\n/).map(s => s.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean);
+    // fast path (serverless cold starts): skip the DDL round trips when every table already exists
+    const need = stmts.filter(x => /^CREATE TABLE/i.test(x)).length;
+    const have = await get('SELECT COUNT(*) n FROM information_schema.tables WHERE table_schema = DATABASE()');
+    if (have && Number(have.n) >= need) return;
+    for (const stmt of stmts) await run(stmt);
   })().catch(e => { ready = null; throw e; });
   return ready;
 }

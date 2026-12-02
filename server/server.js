@@ -756,7 +756,9 @@ app.use((err, req, res, _next) => {
 
 // ---------- bootstrap ----------
 async function bootstrap() {
-  await db.init(); await auth.loadSecret();
+  await db.init();
+  if (await db.get("SELECT 1 FROM settings WHERE k='bootstrapped'")) { await auth.loadSecret(); return; } // fast path after the first run
+  await auth.loadSecret();
   if (!(await db.get('SELECT 1 FROM users LIMIT 1'))) {
     const pw = process.env.ZSTORE_ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
     await db.run('INSERT INTO users(username,name,pass_hash,role) VALUES(?,?,?,?)', process.env.ZSTORE_ADMIN_USER || 'admin', 'مدير النظام', auth.hash(pw), 'admin');
@@ -769,6 +771,7 @@ async function bootstrap() {
     await db.run('INSERT INTO pages(slug,title,content) VALUES(?,?,?)', 'warranty', 'سياسة الضمان', 'نقدم ضماناً على جميع الأجهزة حسب المدة المحددة في صفحة كل منتج.\nيبدأ الضمان من تاريخ الفاتورة ويمكن التحقق منه برقم IMEI.\nلا يشمل الضمان الكسر أو السوائل أو سوء الاستخدام.');
     await db.run('INSERT INTO pages(slug,title,content) VALUES(?,?,?)', 'about', 'من نحن', 'Z.STORE متجر متخصص في الموبايلات والإلكترونيات والإكسسوارات والصيانة.');
   }
+  await db.run("INSERT INTO settings(k,v) VALUES('bootstrapped','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
 }
 let booted; const ensureBoot = () => booted || (booted = bootstrap().catch(e => { booted = null; throw e; }));
 module.exports = app; module.exports.ensureBoot = ensureBoot;
