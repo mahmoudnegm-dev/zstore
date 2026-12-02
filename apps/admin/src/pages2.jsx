@@ -13,15 +13,15 @@ export function Products({ me }) {
   const catOpts = [['', '— بدون —'], ...((cats || []).map(c => [c.id, c.name]))];
   return <>
     <CrudPage path="products" title="منتج" canEdit={canEdit} defaults={{ condition: 'new', active: 1, warranty_months: 12, min_stock: 2, specs: '' }}
-      toForm={r => { let sp = []; try { sp = JSON.parse(r.specs || '[]'); } catch (_) {} return { ...r, specs: sp.map(x => `${x.k}: ${x.v}`).join('\n') }; }}
+      toForm={r => { let sp = []; try { sp = JSON.parse(r.specs || '[]'); } catch (_) {} let g = []; try { g = JSON.parse(r.gallery || '[]'); } catch (_) {} const cimg = {}; g.forEach(x => { const m = /^@c:([^=]+)=(.+)$/.exec(String(x)); if (m) cimg[m[1]] = m[2]; }); return { ...r, cimg, gal: g.filter(x => !String(x).startsWith('@c:')), specs: sp.map(x => `${x.k}: ${x.v}`).join('\n') }; }}
       columns={[{ h: '', r: r => r.image ? <img className="thumb" src={r.image} alt="" /> : <Icon n="phone" /> }, { h: 'المنتج', r: r => <div><b>{r.name}</b><div className="muted" style={{ fontSize: '.78rem' }}>{r.brand} · {r.category_name}{r.barcode && <> · <bdi>{r.barcode}</bdi></>}</div></div> }, { h: 'السعر', num: true, r: r => money(r.price) }, ...(cost ? [{ h: 'التكلفة', num: true, r: r => money(r.cost) }] : []), { h: 'المخزون', num: true, r: r => <span className={'badge ' + (r.stock <= r.min_stock ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'IMEI', r: r => r.track_imei ? '✓' : '' }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهر</span> : <span className="badge">مخفي</span> }]}
-      beforeSave={f => { const { gallery, category_name, created_at, updated_at, ...rest } = f; return { ...rest, specs: safe(f.specs) }; }}
+      beforeSave={f => { const { gallery, category_name, created_at, updated_at, cimg, gal, ...rest } = f; const cols = String(f.colors || '').split(',').map(x => x.trim()); const ce = Object.entries(cimg || {}).filter(([k, v]) => v && cols.includes(k)).map(([k, v]) => `@c:${k}=${v}`); return { ...rest, gallery: [...(gal || []), ...ce], specs: safe(f.specs) }; }}
       fields={[
         { k: 'name', l: 'اسم المنتج', full: true }, { k: 'brand', l: 'الماركة' }, { k: 'category_id', l: 'القسم', t: 'select', opts: catOpts },
         { k: 'price', l: 'سعر البيع', t: 'number' }, { k: 'old_price', l: 'السعر قبل الخصم', t: 'number' }, ...(cost ? [{ k: 'cost', l: 'سعر التكلفة', t: 'number' }] : []),
         { k: 'stock', l: 'الكمية الافتتاحية', t: 'number', hide: f => !!f.id || !!f.track_imei }, { k: 'min_stock', l: 'حد التنبيه', t: 'number' }, { k: 'warranty_months', l: 'الضمان (شهر)', t: 'number' },
         { k: 'condition', l: 'الحالة', t: 'select', opts: CONDITIONS }, { k: 'colors', l: 'الألوان (مفصولة بفاصلة)' }, { k: 'storages', l: 'السعات (مفصولة بفاصلة)' },
-        { k: 'barcode', l: 'الباركود', ltr: true }, { k: 'sku', l: 'SKU', ltr: true }, { k: 'image', l: 'الصورة الرئيسية', t: 'image' },
+        { k: 'cimg', l: 'صور الألوان (صورة لكل لون، اكتب الألوان أولاً)', t: 'colorimgs', full: true }, { k: 'barcode', l: 'الباركود', ltr: true }, { k: 'sku', l: 'SKU', ltr: true }, { k: 'image', l: 'الصورة الرئيسية', t: 'image' },
         { k: 'description', l: 'الوصف', t: 'textarea', rows: 4 },
         { k: 'specs', l: 'المواصفات (سطر لكل مواصفة بصيغة: الاسم: القيمة)', t: 'textarea', rows: 5, full: true },
         { k: 'track_imei', l: 'تتبع IMEI', t: 'check', text: 'جهاز بأرقام IMEI/Serial' }, { k: 'featured', l: 'مميز', t: 'check', text: 'يظهر في المميزة' }, { k: 'is_new', l: 'جديد', t: 'check', text: 'وصل حديثاً' }, { k: 'active', l: 'الحالة', t: 'check', text: 'ظاهر في الموقع' },

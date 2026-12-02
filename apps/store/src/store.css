@@ -219,3 +219,9 @@ footer .brand{display:flex;justify-content:center;margin-bottom:10px}
 .vhero .txt h1,.vhero .txt p{max-width:min(520px,60%)}
 @keyframes txtin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @media(max-width:640px){.vhero{height:clamp(340px,95vw,420px)}.vhero .txt{align-items:center;text-align:center;justify-content:flex-start;padding-top:28px}.vhero .txt h1,.vhero .txt p{max-width:100%}.vhero:before{background:linear-gradient(180deg,rgba(5,8,24,.8),rgba(5,8,24,.25) 60%,rgba(5,8,24,0))}.vhero .hvid{object-position:70% 100%}}
+/* real product photos: luxurious stage */
+.pcard .img.real,.pitem .box.real{background:radial-gradient(120% 90% at 50% 30%,#fff 0%,#eef1f7 60%,#e3e8f1 100%);padding:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.7),inset 0 -40px 60px -40px rgba(20,30,60,.12)}
+.pcard .img.real img,.pitem .box.real img{object-fit:contain;padding:6px;filter:drop-shadow(0 14px 18px rgba(15,25,50,.22))}
+.pcard:hover .img.real img{transform:scale(1.06)}
+.gal.real .main{background:radial-gradient(120% 90% at 50% 30%,#fff,#e9edf5);border-radius:20px;box-shadow:0 24px 50px -28px rgba(15,25,50,.35)}
+.gal.real .main img{object-fit:contain;filter:drop-shadow(0 20px 26px rgba(15,25,50,.25))}

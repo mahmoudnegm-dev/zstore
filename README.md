@@ -159,3 +159,7 @@ Short version: create a free TiDB Cloud Starter database, then import the repo i
 
 ## License
 MIT, see [LICENSE](LICENSE).
+
+
+## Product photos notice
+Some product images are official press images and Wikimedia Commons photos, used for a **non-commercial portfolio demo only**. Replace them with shop-owned photos before real commercial use. Sources and licenses: [docs/IMAGE-SOURCES.md](docs/IMAGE-SOURCES.md).

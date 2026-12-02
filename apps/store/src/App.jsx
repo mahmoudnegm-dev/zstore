@@ -295,7 +295,7 @@ function ProductCard({ p }) {
   return (
     <Link to={`/product/${p.id}`} className="pcard">
       <div className="tags">{!p.in_stock && <span className="tag out">{t('out_of_stock')}</span>}{off > 0 && <span className="tag sale">-{off}%</span>}</div>
-      <div className="img"><Img src={p.image} alt={pname(p)} /></div>
+      <div className={"img" + (p.real_photo ? " real" : "")}><Img src={p.image} alt={pname(p)} /></div>
       <div className="body">
         <h3 dir="auto">{pname(p)}</h3>
         <div className="price">{off > 0 && <s>{money(p.old_price)}</s>}{money(p.price)}</div>
@@ -311,7 +311,7 @@ function PanelItem({ p }) {
   const off = p.old_price > p.price;
   return (
     <Link to={`/product/${p.id}`} className="pitem">
-      <div className="box"><Img src={p.image} alt={pname(p)} /></div>
+      <div className={"box" + (p.real_photo ? " real" : "")}><Img src={p.image} alt={pname(p)} /></div>
       <h4 dir="auto">{pname(p)}</h4>
       {p.category_name && p.brand && <p>{p.brand} · {p.condition === 'new' ? t('new_warranty') : t('cond_used')}{p.warranty_months > 0 ? ` · ${t('warranty_m', { n: p.warranty_months })}` : ''}</p>}
       <div className="pr">{off && <s>{money(p.old_price)}</s>}{money(p.price)}</div>
@@ -580,7 +580,7 @@ function Product() {
   return (
     <>
       <div className="container pd">
-        <div className="gal" onMouseEnter={() => setReel(false)}>
+        <div className={"gal" + (p.real_photo ? " real" : "")} onMouseEnter={() => setReel(false)}>
           <div className="main">
             {video && img === 'v' ? <video src={video} autoPlay muted loop playsInline className="pvid" /> : <Img src={cur} alt={pname(p)} />}
           </div>
