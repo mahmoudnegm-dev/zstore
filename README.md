@@ -17,6 +17,16 @@ Admin dashboard · Customer storefront · REST API · MySQL
 
 > **بالعربي:** Z.STORE نظام إدارة متكامل لمحلات الموبايلات والإلكترونيات. موقع عملاء (React) مرتبط مباشرة بقاعدة بيانات MySQL، ولوحة تحكم للإدارة فيها المنتجات والمخزون وأرقام IMEI ونقطة البيع والفواتير والعملاء والمديونيات والموردين والمشتريات والصيانة والمصروفات والأرباح والتقارير والصلاحيات وسجل العمليات والنسخ الاحتياطي. الواجهة عربية RTL بهوية سوداء + أخضر نعناعي + ذهبي.
 
+## Live demo
+
+| App | URL |
+|---|---|
+| Customer storefront | https://zstore-wine.vercel.app |
+| Admin dashboard | https://zstore-admin.vercel.app |
+| REST API | https://zstore-api.vercel.app/api/public/settings |
+
+Demo logins for the dashboard: `manager / Manager@123`, `cashier / Cashier@123`, `tech / Tech@12345` (seeded demo data; resettable in Users). Hosted on Vercel + TiDB Cloud free tiers, so first load can take a few seconds while the function wakes.
+
 ## Why this project
 
 Most "shop" demos are a static storefront with hard-coded products. Z.STORE treats the shop as a real business: stock moves, serial numbers, credit sales, supplier balances, repairs, profit and an audit trail are all modelled, enforced in transactions, and covered by end-to-end tests.
