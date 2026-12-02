@@ -5,7 +5,7 @@ const LangCtx = createContext(null);
 export const useLang = () => useContext(LangCtx);
 
 export function LangProvider({ children }) {
-  const [lang, setLang] = useState(() => { try { return localStorage.getItem('zs_lang') || 'ar'; } catch { return 'ar'; } });
+  const [lang, setLang] = useState(() => { try { const q = new URLSearchParams(location.search).get('lang'); return (q === 'en' || q === 'ar') ? q : (localStorage.getItem('zs_lang') || 'ar'); } catch { return 'ar'; } });
   useEffect(() => {
     try { localStorage.setItem('zs_lang', lang); } catch {}
     document.documentElement.lang = lang;
