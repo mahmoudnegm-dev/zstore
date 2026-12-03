@@ -456,7 +456,7 @@ app.get('/api/returns', P('sales', 'reports'), h(async (req, res) => {
   if (isDate(req.query.from)) { w.push('date(r.created_at)>=?'); p.push(req.query.from); }
   if (isDate(req.query.to)) { w.push('date(r.created_at)<=?'); p.push(req.query.to); }
   if (req.query.q) { w.push('(r.invoice_no LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)'); const q = '%' + String(req.query.q).slice(0, 40) + '%'; p.push(q, q, q); }
-  const rows = await db.all(`SELECT r.*, s.invoice_no sale_invoice, c.name customer_name, u.name user_name, (SELECT COUNT(*) FROM sale_return_items x WHERE x.return_id=r.id) lines
+  const rows = await db.all(`SELECT r.*, s.invoice_no sale_invoice, c.name customer_name, u.name user_name, (SELECT COUNT(*) FROM sale_return_items x WHERE x.return_id=r.id) line_count
     FROM sale_returns r LEFT JOIN sales s ON s.id=r.sale_id LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN users u ON u.id=r.user_id
     ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY r.id DESC LIMIT 300`, ...p);
   res.json(rows);

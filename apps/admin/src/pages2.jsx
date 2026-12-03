@@ -356,7 +356,7 @@ export function Returns({ me }) {
     <h3>المرتجعات المسجلة</h3>
     <Table rows={list} empty="لا توجد مرتجعات بعد" cols={[
       { h: 'المرتجع', k: 'invoice_no' }, { h: 'الفاتورة', r: r => <bdi>{r.sale_invoice}</bdi> }, { h: 'التاريخ', r: r => dt(r.created_at) },
-      { h: 'العميل', r: r => r.customer_name || 'نقدي' }, { h: 'البنود', num: true, k: 'lines' }, { h: 'المبلغ', num: true, r: r => money(r.total) },
+      { h: 'العميل', r: r => r.customer_name || 'نقدي' }, { h: 'البنود', num: true, k: 'line_count' }, { h: 'المبلغ', num: true, r: r => money(r.total) },
       { h: 'السبب', r: r => r.reason || '—' }, { h: 'بواسطة', r: r => r.user_name || '—' }]} />
   </>;
 }
