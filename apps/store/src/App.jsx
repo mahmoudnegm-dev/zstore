@@ -296,7 +296,24 @@ function Footer() {
   );
 }
 
-function Img({ src, alt, eager }) { return src ? <img src={src} alt={alt || ''} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} /> : <span className="ph"><Icon n="phone" size={44} /></span>; }
+// AVIF twin next to the WebP for our own artwork (same file name, .avif). Browsers that cannot read it fall back to the WebP.
+const avifOf = s => {
+  if (typeof s !== 'string' || !/\.webp$/.test(s)) return null;
+  try {
+    const u = new URL(s, location.href);
+    if (u.host !== location.host) return null;                 // artwork is served from our own domain
+    if (!/^\/(real|banners|products)\//.test(u.pathname)) return null;
+    return s.replace(/\.webp$/, '.avif');
+  } catch { return null; }
+};
+function Picture({ src, alt, eager, className, onClick }) {
+  const a = avifOf(src);
+  return <picture>
+    {a && <source type="image/avif" srcSet={a} />}
+    <img src={src} alt={alt || ''} className={className} onClick={onClick} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} />
+  </picture>;
+}
+function Img({ src, alt, eager }) { return src ? <Picture src={src} alt={alt} eager={eager} /> : <span className="ph"><Icon n="phone" size={44} /></span>; }
 
 function ProductCard({ p }) {
   const { t } = useLang();
@@ -603,7 +620,7 @@ function Product() {
           </div>
           <div className="thumbs">
             {video && <button className={'vthumb' + (img === 'v' ? ' on' : '')} onClick={() => setImg('v')} aria-label="video">▶</button>}
-            {imgs.map((s, k) => <img key={k} src={s} className={k === img ? 'on' : ''} onClick={() => setImg(k)} alt="" loading={k === 0 ? 'eager' : 'lazy'} decoding="async" fetchPriority={k === 0 ? 'high' : 'low'} />)}
+            {imgs.map((s, k) => <Picture key={k} src={s} className={k === img ? 'on' : ''} onClick={() => setImg(k)} alt="" eager={k === 0} />)}
           </div>
           {colorList.length > 1 && <button className="btn ghost sm reel" onClick={() => setReel(r => !r)}>{reel ? '⏸ ' + t('pause') : '▶ ' + t('play_colors')}</button>}
         </div>
