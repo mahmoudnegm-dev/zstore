@@ -427,8 +427,10 @@ app.get('/api/sales/:id', P('sales', 'reports'), h(async (req, res) => {
   const s = await db.get('SELECT s.*, c.name customer_name, c.phone customer_phone, u.name user_name FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id WHERE s.id=?', id(req.params.id));
   if (!s) throw new HttpError(404, 'غير موجود');
   const items = await db.all('SELECT * FROM sale_items WHERE sale_id=?', s.id);
+  const rets = await db.all('SELECT id, invoice_no, total, reason, created_at FROM sale_returns WHERE sale_id=? ORDER BY id', s.id);
+  const returnedQty = (await db.get('SELECT COALESCE(SUM(qty),0) q FROM sale_return_items WHERE return_id IN (SELECT id FROM sale_returns WHERE sale_id=?)', s.id)).q;
   if (!auth.can(req.user.role, 'view_cost')) { delete s.cogs; items.forEach(i => delete i.cost); }
-  res.json({ ...s, items, shop: await publicSettings() });
+  res.json({ ...s, items, returns: rets, returned_total: rets.reduce((a, r) => a + Number(r.total || 0), 0), returned_qty: Number(returnedQty || 0), shop: await publicSettings() });
 }));
 app.post('/api/sales/:id/void', P('sales_void'), h(async (req, res) => {
   const s = await db.get('SELECT * FROM sales WHERE id=?', id(req.params.id)); if (!s) throw new HttpError(404, 'غير موجود');

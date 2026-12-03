@@ -106,10 +106,16 @@ export function Invoice({ inv, onClose }) {
     <div style={{ textAlign: 'center' }}><h2 style={{ margin: 0 }}>{shop.shop_name}</h2><div className="muted">{shop.address} {shop.phone && <bdi>· {shop.phone}</bdi>}</div></div>
     <div className="sum"><span>رقم: <b>{inv.invoice_no}</b></span><span>{dt(inv.created_at)}</span></div>
     <div className="sum"><span>العميل: {inv.customer_name || 'نقدي'}</span><span>البائع: {inv.user_name}</span></div>
+    <div className="sum"><span>طريقة الدفع: {inv.method || '—'}</span><span>{inv.customer_phone ? <bdi>{inv.customer_phone}</bdi> : ''}</span></div>
     {inv.status === 'void' && <div className="badge bad">ملغاة</div>}
     <Table rows={inv.items} cols={[{ h: 'الصنف', r: r => <>{r.name}{r.imei && <div className="muted" style={{ fontSize: '.75rem' }}>IMEI <bdi>{r.imei}</bdi>{r.warranty_months ? ` · ضمان ${r.warranty_months} شهر` : ''}</div>}</> }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'السعر', num: true, r: r => money(r.price) }, { h: 'الإجمالي', num: true, r: r => money(r.price * r.qty) }]} />
     <div className="sum"><span>المجموع</span><span>{money(inv.subtotal)}</span></div><div className="sum"><span>الخصم</span><span>{money(inv.discount)}</span></div>
     <div className="sum big"><span>الإجمالي</span><span>{money(inv.total)}</span></div><div className="sum"><span>المدفوع</span><span>{money(inv.paid)}</span></div>{inv.total > inv.paid && <div className="sum"><span>المتبقي</span><b>{money(inv.total - inv.paid)}</b></div>}
+    {inv.returns && inv.returns.length > 0 && <div style={{ marginTop: 8, borderTop: '1px dashed #ccc', paddingTop: 8 }}>
+      <div className="sum"><span>مرتجعات على هذه الفاتورة</span><b className="mint">{money(inv.returned_total)}</b></div>
+      <div className="muted" style={{ fontSize: '.8rem' }}>{inv.returns.map(r => `${r.invoice_no} · ${dt(r.created_at)}${r.reason ? ' · ' + r.reason : ''}`).join(' | ')}</div>
+      <div className="sum"><span>الصافي بعد المرتجعات</span><span>{money(inv.total - inv.returned_total)}</span></div>
+    </div>}
     <p className="muted" style={{ textAlign: 'center' }}>{shop.invoice_footer}</p>
   </Modal>;
 }
