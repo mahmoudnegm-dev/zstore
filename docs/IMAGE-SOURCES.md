@@ -44,3 +44,16 @@ The files in `apps/store/public/real/cut/` are the sources above with the backgr
 
 ## Still generated renders
 Galaxy A15 (no clean official image found) and all accessories (cases, chargers, cables, watches, earbuds, screen protectors). These are original illustrations drawn for this project and look like the real product type. Replace with real photos of the stock before launch.
+
+## Brand banner videos (category hero films)
+These are the moving banners on `/c/iphone`, `/c/samsung` and `/c/xiaomi`. Non-commercial demo use only; (c) the brand.
+
+- **iPhone** — `apps/store/public/videos/brand-iphone.mp4`. Source: Apple Newsroom film clips (September 2025 iPhone 17 Pro announcement):
+  - https://www.apple.com/newsroom/videos/2025/autoplay/09/apple-iphone-17-pro-forged-plateau/large_2x.mp4 (0:00-0:07)
+  - https://www.apple.com/newsroom/videos/2025/autoplay/09/apple-iphone-17-pro-ceramic-shield-2/large_2x.mp4 (0:02-0:09)
+  Trimmed to 1600x900, 24 fps, no audio, cross-faded.
+- **Xiaomi** — `brand-xiaomi.mp4`. Source: Xiaomi global product film clips from the Xiaomi 15 product page:
+  - https://i02.appmifile.com/mi-com-product/fly-birds/xiaomi-15/pc_video/AppearanceFragment.mp4 (0:02-0:08)
+  - https://i02.appmifile.com/mi-com-product/fly-birds/xiaomi-15/pc_video/SilverFragment.mp4 (0:00-0:06)
+- **Samsung** — `brand-samsung.mp4`. Samsung serves its launch films only through a JS player and its own YouTube channel (not downloadable here), so this banner is a motion composition (slow push-in, light sweep, fade) over Samsung's official press renders `s-s25u.webp` and `s-fold7-navy.webp` from Samsung Mobile Press (https://www.samsungmobilepress.com/media-assets/galaxy-s25-ultra). Same 1600x900 / 24 fps format as the other two.
+- Accessories and Parts banners (`brand-accessories.mp4`, `brand-parts.mp4`) are original motion renders over this project's own product renders.

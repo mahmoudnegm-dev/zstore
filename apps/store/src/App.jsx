@@ -146,6 +146,12 @@ function Shop() {
   const notify = useCallback(m => { setToast(m); setTimeout(() => setToast(''), 2200); }, []);
   const { pathname } = useLocation();
   useEffect(() => { if (!window.location.hash) window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => {
+    let sid = ''; try { sid = localStorage.getItem('zs_sid') || ''; if (!sid) { sid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem('zs_sid', sid); } } catch (_) {}
+    const pid = (pathname.match(/^\/product\/(\d+)/) || [])[1] || null;
+    fetch('/api/public/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ path: pathname, product_id: pid, sid, lang: document.documentElement.lang, device: window.innerWidth < 760 ? 'mobile' : 'desktop' }) }).catch(() => {});
+  }, [pathname]);
   useEffect(() => { document.title = 'Z.STORE | ' + (ar ? (settings?.tagline || 'متجر الموبايلات والإلكترونيات') : (STR_EN[settings?.tagline] || 'Mobile & Electronics Store')); }, [settings, ar]);
   const value = useMemo(() => ({
     settings: settings || {}, cats, cart, notify,
@@ -548,7 +554,7 @@ function Products() {
 function Product() {
   const { id } = useParams();
   const { settings, cart, notify, money, pname, pcat, pcolor, pdesc } = useShop();
-  const { t } = useLang();
+  const { t, ar } = useLang();
   const [p, setP] = useState(null);
   const [err, setErr] = useState('');
   const [color, setColor] = useState('');
@@ -557,11 +563,15 @@ function Product() {
   const [img, setImg] = useState(0);
   const [reel, setReel] = useState(false);
   const nav = useNavigate();
-  useEffect(() => { setP(null); setErr(''); setReel(false); api('/products/' + id).then(x => { setP(x); setColor(x.colors[0] || ''); setStorage(x.storages[0] || ''); setImg(0); }).catch(e => setErr(e.message)); }, [id]);
+  useEffect(() => { setP(null); setErr(''); setReel(false); api('/products/' + id).then(x => {
+    setP(x);
+    const withImg = (x.colors || []).filter(c => (x.color_images || {})[c]);
+    setColor(withImg[0] || ''); setStorage(x.storages[0] || ''); setImg(0);
+  }).catch(e => setErr(e.message)); }, [id]);
   const cimgs = p?.color_images || {};
-  const colorKey = (p?.colors || []).filter(c => cimgs[c]).join('|');
-  const colorList = useMemo(() => (p ? p.colors.filter(c => cimgs[c]) : []), [p, colorKey]);
-  // auto "color reel": cycles through the color images like a video
+  // only colours we can actually show are selectable, so the picture always matches the chosen colour
+  const colorList = useMemo(() => (p ? (p.colors || []).filter(c => cimgs[c]) : []), [p]);
+  const colorKey = colorList.join('|');
   useEffect(() => {
     if (!reel || colorList.length < 2) return;
     const tm = setInterval(() => setColor(c => { const i = colorList.indexOf(c); return colorList[(i + 1) % colorList.length]; }), 1500);
@@ -571,9 +581,11 @@ function Product() {
   if (err) return <div className="container sx"><h2>{err}</h2><Link className="btn" to="/products">{t('browse')}</Link></div>;
   if (!p) return <div className="spinner" />;
   const video = VIDEOS[p.name] ? `/videos/${VIDEOS[p.name]}.mp4` : null;
-  const imgs = [...new Set([cimgs[color] || p.image, p.image, ...p.gallery, ...Object.values(cimgs)])].filter(Boolean);
+  const imgs = [...new Set([cimgs[color] || p.image, p.image, ...(p.gallery || []), ...Object.values(cimgs)])].filter(Boolean);
   const cur = img === 0 ? (cimgs[color] || p.image) : imgs[img];
   const off = p.old_price > p.price ? Math.round((1 - p.price / p.old_price) * 100) : 0;
+  const feats = p.features ? (ar ? p.features.ar : p.features.en) : null;
+  const usage = p.usage ? (ar ? p.usage.ar : p.usage.en) : null;
   const msg = `${t('wa_order_product')}: ${p.name}${color ? ' - ' + color : ''}${storage ? ' - ' + storage : ''} (${qty}) - ${money(p.price * qty)}`;
   return (
     <>
@@ -584,27 +596,33 @@ function Product() {
           </div>
           <div className="thumbs">
             {video && <button className={'vthumb' + (img === 'v' ? ' on' : '')} onClick={() => setImg('v')} aria-label="video">▶</button>}
-            {imgs.map((s, k) => <img key={k} src={s} className={k === img ? 'on' : ''} onClick={() => setImg(k)} alt="" />)}
+            {imgs.map((s, k) => <img key={k} src={s} className={k === img ? 'on' : ''} onClick={() => setImg(k)} alt="" loading="lazy" />)}
           </div>
           {colorList.length > 1 && <button className="btn ghost sm reel" onClick={() => setReel(r => !r)}>{reel ? '⏸ ' + t('pause') : '▶ ' + t('play_colors')}</button>}
         </div>
-        <div>
+        <div className="pdinfo">
           <span className="muted">{pcat({ slug: '', name: p.category_name })}{p.brand && p.brand !== p.category_name ? ' · ' + p.brand : ''}</span>
           <h1 style={{ margin: '6px 0 12px' }} dir="auto">{pname(p)}</h1>
           <div className="price" style={{ fontSize: '1.8rem' }}>{money(p.price)}{off > 0 && <><s>{money(p.old_price)}</s> <span className="tag sale">-{off}%</span></>}</div>
           <p><span className={'badge ' + (p.in_stock ? 'ok' : 'bad')}>{p.in_stock ? (p.stock <= 3 ? t('only_left', { n: p.stock }) : t('in_stock')) : t('out_of_stock')}</span> {p.warranty_months > 0 && <span className="badge ok">{t('warranty_m', { n: p.warranty_months })}</span>} <span className="badge">{p.condition === 'new' ? t('cond_new') : p.condition === 'used' ? t('cond_used') : t('cond_refurbished')}</span></p>
           {pdesc(p) && <p className="prose">{pdesc(p)}</p>}
-          {p.colors.length > 0 && <><b>{t('color')}</b><div className="opt">{p.colors.map(c => <button key={c} className={c === color ? 'on' : ''} onClick={() => setColor(c)} dir="auto">{pcolor(c)}</button>)}</div></>}
+          {colorList.length > 0 && <><b>{t('color')}</b><div className="opt">{colorList.map(c => <button key={c} className={c === color ? 'on' : ''} onClick={() => setColor(c)} dir="auto">{pcolor(c)}</button>)}</div></>}
+          {colorList.length === 0 && (p.colors || []).length > 0 && <p className="muted" style={{ fontSize: '.9rem' }}>{t('colors_available')}: {(p.colors || []).map(c => pcolor(c)).join(' · ')}</p>}
           {p.storages.length > 0 && <><b>{t('storage')}</b><div className="opt">{p.storages.map(c => <button key={c} className={c === storage ? 'on' : ''} onClick={() => setStorage(c)}>{c}</button>)}</div></>}
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', margin: '18px 0' }}>
+          <div className="pactions">
             <div className="qty"><button onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button onClick={() => setQty(Math.min(Math.max(p.stock, 1), qty + 1))}>+</button></div>
             <button className="btn" disabled={!p.in_stock} onClick={() => { cart.add(p, qty, color, storage, cimgs[color] || p.image); notify(t('added_toast')); }}>{t('add_to_cart')}</button>
             <button className="btn ghost" disabled={!p.in_stock} onClick={() => { cart.add(p, qty, color, storage, cimgs[color] || p.image); nav('/cart'); }}>{t('buy_now')}</button>
             {waLink(settings, msg) && <a className="btn ghost" href={waLink(settings, msg)} target="_blank" rel="noreferrer">{t('order_wa')}</a>}
           </div>
-          {p.specs.length > 0 && <div className="card" style={{ marginTop: 10 }}><table className="specs"><tbody>{p.specs.map((s, k) => <tr key={k}><td>{s.k}</td><td>{s.v}</td></tr>)}</tbody></table></div>}
         </div>
       </div>
+      {p.specs.length > 0 && <section className="container sx pdsection"><h2 className="title">{t('specs_title')}</h2>
+        <div className="card"><table className="specs"><tbody>{p.specs.map((s, k) => <tr key={k}><td>{ar ? (s.k_ar || s.k) : s.k}</td><td dir="auto">{s.v}</td></tr>)}</tbody></table></div></section>}
+      {feats && feats.length > 0 && <section className="container sx pdsection"><h2 className="title">{t('features_title')}</h2>
+        <div className="featgrid">{feats.map((f, k) => <div className="card feat" key={k}><span className="tick">✓</span><span>{f}</span></div>)}</div></section>}
+      {usage && <section className="container sx pdsection"><h2 className="title">{t('usage_title')}</h2>
+        <div className="card" style={{ padding: 24 }}><p className="prose" style={{ margin: 0 }}>{usage}</p></div></section>}
       {p.related.length > 0 && <section className="container sx"><h2>{t('related')}</h2><div className="grid">{p.related.map(r => <ProductCard key={r.id} p={r} />)}</div></section>}
     </>
   );

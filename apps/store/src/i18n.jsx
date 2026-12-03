@@ -60,6 +60,7 @@ export const DICT = {
     official_warranty: 'ضمان رسمي', best_prices: 'أفضل الأسعار', original_products: 'منتجات أصلية',
     rs_received: 'تم الاستلام', rs_diagnosing: 'قيد الفحص', rs_waiting_parts: 'بانتظار قطع الغيار', rs_repairing: 'جاري الإصلاح',
     rs_ready: 'جاهز للتسليم', rs_delivered: 'تم التسليم', rs_cancelled: 'ملغي',
+    colors_available: 'الألوان المتاحة', specs_title: 'المواصفات الكاملة', features_title: 'أهم المميزات', usage_title: 'طريقة الاستخدام',
   },
   en: {
     search: 'Search', nav_home: 'Home', nav_offers: 'Offers', nav_repair: 'Repair', nav_warranty: 'Warranty', nav_contact: 'Contact',
@@ -100,6 +101,7 @@ export const DICT = {
     official_warranty: 'Official warranty', best_prices: 'Best prices', original_products: 'Original products',
     rs_received: 'Received', rs_diagnosing: 'Diagnosing', rs_waiting_parts: 'Waiting for parts', rs_repairing: 'Repairing',
     rs_ready: 'Ready for pickup', rs_delivered: 'Delivered', rs_cancelled: 'Cancelled',
+    colors_available: 'Available colours', specs_title: 'Full specifications', features_title: 'Key features', usage_title: 'How to use it',
   },
 };
 

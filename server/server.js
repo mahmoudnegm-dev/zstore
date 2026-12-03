@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const db = require('./db');
 const { colorImages } = require('./color-images');
 const { applyReal } = require('./real-photos');
+const { content, LABEL_AR } = require('./content');
 const auth = require('./auth');
 const { requirePerm: P, requireAuth } = auth;
 
@@ -46,7 +47,11 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src https://www.google.com https://maps.google.com; connect-src 'self'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src https://www.google.com https://maps.google.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
   next();
 });
 app.use('/api/backups/upload', express.raw({ type: 'application/octet-stream', limit: '20mb' }));
@@ -263,8 +268,11 @@ app.put('/api/products/:id', P('products'), h(async (req, res) => {
   const i = id(req.params.id), cur = await db.get('SELECT * FROM products WHERE id=?', i); if (!cur) throw new HttpError(404, 'غير موجود');
   const d = prodPrepare(req.body, cur); delete d._initialStock;
   if (cur.track_imei && d.track_imei === 0 && await db.get("SELECT 1 FROM devices WHERE product_id=? AND status='in_stock'", i)) throw bad('لا يمكن إلغاء تتبع IMEI لمنتج لديه أجهزة بالمخزون');
+  let stockDelta = 0;
+  if (!cur.track_imei && req.body.stock !== undefined && req.body.stock !== '' && Number(req.body.stock) !== cur.stock) { const want = Math.max(int(req.body.stock), 0); stockDelta = want - cur.stock; d.stock = want; }
   const use = PCOLS.filter(c => d[c] !== undefined);
   if (use.length) await db.run(`UPDATE products SET ${use.map(c => '`' + c + '`=?').join(',')},updated_at=NOW() WHERE id=?`, ...use.map(c => norm(d[c])), i);
+  if (stockDelta) await move(i, stockDelta > 0 ? 'in' : 'adjust', stockDelta, 'manual', 'تعديل من بطاقة المنتج', req.user.id);
   const diff = {}; for (const k of ['price', 'cost', 'old_price', 'active']) if (d[k] !== undefined && d[k] !== cur[k]) diff[k] = [cur[k], d[k]];
   await log(req, 'update', 'products', i, { name: cur.name, ...diff }); res.json({ ok: true });
 }));
@@ -284,9 +292,23 @@ async function recalcStock(pid) {
 async function move(pid, type, qty, ref, note, uid) { await db.run('INSERT INTO stock_moves(product_id,type,qty,ref,note,user_id) VALUES(?,?,?,?,?,?)', pid, type, qty, ref || null, note || null, uid || null); }
 app.get('/api/inventory', P('inventory', 'products_view', 'sales'), async (req, res) => {
   const cost = auth.can(req.user.role, 'view_cost');
-  const rows = await db.all('SELECT p.id,p.name,p.brand,p.stock,p.min_stock,p.price,p.cost,p.track_imei,p.barcode,p.active,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY (p.stock<=p.min_stock) DESC, p.name LIMIT 2000');
+  const rows = await db.all(`SELECT p.id,p.name,p.brand,p.stock,p.min_stock,p.price,p.cost,p.track_imei,p.barcode,p.active,c.name category_name,
+      COALESCE((SELECT SUM(i.qty) FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=p.id AND s.status='completed'),0) sold,
+      COALESCE((SELECT SUM(i.qty) FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=p.id AND s.status='completed' AND date(s.created_at)>=date_sub(curdate(), interval 30 day)),0) sold30
+    FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY (p.stock<=p.min_stock) DESC, p.name LIMIT 2000`);
   res.json(rows.map(r => ({ ...r, low: r.stock <= r.min_stock ? 1 : 0, cost: cost ? r.cost : undefined })));
 });
+// set the stock level directly (absolute value) - writes the difference as a stock move
+app.post('/api/inventory/set', P('inventory'), h(async (req, res) => {
+  const pid = id(req.body.product_id), want = Math.max(int(req.body.stock), 0);
+  const p = await db.get('SELECT * FROM products WHERE id=?', pid);
+  if (!p) throw new HttpError(404, 'المنتج غير موجود');
+  if (p.track_imei) throw bad('هذا المنتج يُدار بالـ IMEI، أضف أو احذف الأجهزة من تبويب الأجهزة');
+  const delta = want - p.stock;
+  if (!delta) return res.json({ ok: true, stock: p.stock });
+  await db.tx(async () => { await db.run('UPDATE products SET stock=? WHERE id=?', want, pid); await move(pid, delta > 0 ? 'in' : 'adjust', delta, 'manual', str(req.body.note, 200) || 'تعديل رصيد', req.user.id); });
+  await log(req, 'stock_set', 'products', pid, { name: p.name, from: p.stock, to: want }); res.json({ ok: true, stock: want });
+}));
 app.post('/api/inventory/adjust', P('inventory'), h(async (req, res) => {
   const pid = id(req.body.product_id), delta = int(req.body.qty), p = await db.get('SELECT * FROM products WHERE id=?', pid);
   if (!p) throw new HttpError(404, 'المنتج غير موجود'); if (!delta) throw bad('الكمية صفر');
@@ -596,6 +618,40 @@ app.get('/api/dashboard', requireAuth, h(async (req, res) => {
   res.json(out);
 }));
 
+// ---------- analytics (visitors, pages, products) ----------
+app.get('/api/analytics', P('reports'), h(async (req, res) => {
+  const to = isDate(req.query.to) ? req.query.to : today();
+  const from = isDate(req.query.from) ? req.query.from : to.slice(0, 8) + '01';
+  const head = await db.get("SELECT COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ?", from, to);
+  const byDevice = await db.all("SELECT device, COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ? GROUP BY device", from, to);
+  const topPages = await db.all("SELECT path, COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ? GROUP BY path ORDER BY views DESC LIMIT 12", from, to);
+  const sections = await db.all(`SELECT CASE WHEN path LIKE '/c/%' THEN substring_index(path,'/',3) WHEN path LIKE '/product/%' THEN '/product' WHEN path LIKE '/products%' THEN '/products' ELSE path END section,
+      COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ? GROUP BY section ORDER BY views DESC LIMIT 10`, from, to);
+  const topProducts = await db.all(`SELECT p.id, p.name, COUNT(*) views, COUNT(DISTINCT v.session) visitors FROM page_views v JOIN products p ON p.id=v.product_id
+      WHERE v.product_id IS NOT NULL AND date(v.created_at) BETWEEN ? AND ? GROUP BY p.id, p.name ORDER BY views DESC LIMIT 10`, from, to);
+  const daily = await db.all("SELECT date(created_at) day, COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ? GROUP BY 1 ORDER BY 1", from, to);
+  const best = await db.all(`SELECT i.product_id id, i.name, SUM(i.qty) qty, SUM(i.qty*i.price) revenue FROM sale_items i JOIN sales s ON s.id=i.sale_id
+      WHERE s.status='completed' AND date(s.created_at) BETWEEN ? AND ? GROUP BY i.product_id, i.name ORDER BY qty DESC LIMIT 10`, from, to);
+  const requested = new Map();
+  for (const o of await db.all("SELECT items FROM orders WHERE date(created_at) BETWEEN ? AND ? AND status<>'cancelled'", from, to)) {
+    let items = []; try { items = JSON.parse(o.items); } catch (_) {}
+    for (const it of items) { const k = it.product_id || it.name; const cur = requested.get(k) || { name: it.name, qty: 0, orders: 0 }; cur.qty += Number(it.qty) || 1; cur.orders += 1; requested.set(k, cur); }
+  }
+  const searches = await db.all("SELECT term, COUNT(*) n FROM search_terms WHERE date(created_at) BETWEEN ? AND ? GROUP BY term ORDER BY n DESC LIMIT 10", from, to);
+  res.json({ from, to, views: Number(head.views), visitors: Number(head.visitors), by_device: byDevice, top_pages: topPages, sections, top_products: topProducts, daily, best_sellers: best,
+    most_requested: [...requested.values()].sort((a, b) => b.qty - a.qty).slice(0, 10), searches });
+}));
+
+// ---------- admin notifications (new messages / new orders) ----------
+app.get('/api/notifications', requireAuth, async (req, res) => {
+  const canSee = auth.can(req.user.role, 'orders') || auth.can(req.user.role, 'content');
+  const messages = canSee ? await db.all("SELECT id,name,phone,kind,body,created_at FROM messages WHERE status='new' ORDER BY id DESC LIMIT 6") : [];
+  const orders = auth.can(req.user.role, 'orders') ? await db.all("SELECT id,code,name,phone,total,created_at FROM orders WHERE status='pending' ORDER BY id DESC LIMIT 6") : [];
+  const msgCount = canSee ? (await db.get("SELECT COUNT(*) n FROM messages WHERE status='new'")).n : 0;
+  const ordCount = auth.can(req.user.role, 'orders') ? (await db.get("SELECT COUNT(*) n FROM orders WHERE status='pending'")).n : 0;
+  res.json({ messages, orders, counts: { messages: Number(msgCount), orders: Number(ordCount) } });
+});
+
 // ---------- settings ----------
 const PUBLIC_KEYS = ['shop_name', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'facebook', 'instagram', 'tiktok', 'currency', 'warranty_policy', 'payment_methods', 'repair_info', 'footer_text', 'invoice_footer'];
 async function publicSettings() { const o = {}; for (const k of PUBLIC_KEYS) o[k] = await db.setting(k); try { o.payment_methods = JSON.parse(o.payment_methods || '[]'); } catch (_) { o.payment_methods = []; } return o; }
@@ -674,12 +730,24 @@ wrapRoutes(pub);
 pub.use((req, res, next) => { if (catalogRan) return next(); ensureCatalog().finally(() => next()); });
 const pubProduct = (p, full) => {
   const o = { id: p.id, name: p.name, brand: p.brand, category_id: p.category_id, category_name: p.category_name, price: p.price, old_price: p.old_price, image: p.image, condition: p.condition, warranty_months: p.warranty_months, is_new: p.is_new, featured: p.featured, in_stock: p.stock > 0, stock: Math.min(p.stock, 10) };
-  if (full) { o.description = p.description; o.colors = (p.colors || '').split(',').map(s => s.trim()).filter(Boolean); o.storages = (p.storages || '').split(',').map(s => s.trim()).filter(Boolean); try { o.specs = JSON.parse(p.specs || '[]'); } catch (_) { o.specs = []; } try { o.gallery = JSON.parse(p.gallery || '[]'); } catch (_) { o.gallery = []; } o.color_images = colorImages(p.name, p.image, o.colors);
+  if (full) { o.description = p.description; o.colors = (p.colors || '').split(',').map(s => s.trim()).filter(Boolean); o.storages = (p.storages || '').split(',').map(s => s.trim()).filter(Boolean);
+    // curated bilingual content (server/content.js) is the source of truth for specs, features and usage
+    const c = content(p.name);
+    if (c) { o.specs = c.specs.map(x => ({ k: x.k, v: x.v, k_ar: LABEL_AR[x.k] || x.k })); o.features = c.features; o.usage = c.usage; }
+    else { try { o.specs = JSON.parse(p.specs || '[]').map(x => ({ k: x.k, v: x.v, k_ar: x.k })); } catch (_) { o.specs = []; } o.features = null; o.usage = null; }
+    try { o.gallery = JSON.parse(p.gallery || '[]'); } catch (_) { o.gallery = []; } o.color_images = colorImages(p.name, p.image, o.colors);
     // admin per-color uploads are stored in the gallery column as "@c:<color>=<url>" entries and take precedence
     const adm = {}; o.gallery = o.gallery.filter(g => { const m = /^@c:([^=]+)=(.+)$/.exec(String(g)); if (m) { adm[m[1]] = m[2]; return false; } return true; });
     applyReal(o); Object.assign(o.color_images, adm); return o; }
   return applyReal(o);
 };
+pub.post('/track', limit(300, 3600e3), h(async (req, res) => {
+  const path = str(req.body.path, 180) || '/';
+  const pid = req.body.product_id ? int(req.body.product_id) : null;
+  const sess = str(req.body.sid, 40);
+  await db.run('INSERT INTO page_views(path,product_id,session,lang,device) VALUES(?,?,?,?,?)', path, pid, sess, req.body.lang === 'en' ? 'en' : 'ar', req.body.device === 'mobile' ? 'mobile' : 'desktop');
+  res.json({ ok: true });
+}));
 pub.get('/settings', async (req, res) => res.json({ ...(await publicSettings()), branches: await db.all('SELECT id,name,address,phone,map_url,hours FROM branches WHERE active=1 ORDER BY id') }));
 pub.get('/categories', async (req, res) => res.json(await db.all('SELECT c.id,c.name,c.slug,(SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.active=1) count FROM categories c WHERE c.active=1 ORDER BY c.sort,c.id')));
 pub.get('/home', async (req, res) => {
@@ -695,7 +763,8 @@ pub.get('/home', async (req, res) => {
 });
 pub.get('/products', async (req, res) => {
   const q = req.query, w = ['p.active=1'], p = [];
-  if (q.q) { w.push('(p.name LIKE ? OR p.brand LIKE ?)'); const s = '%' + String(q.q).slice(0, 60) + '%'; p.push(s, s); }
+  if (q.q) { w.push('(p.name LIKE ? OR p.brand LIKE ?)'); const s = '%' + String(q.q).slice(0, 60) + '%'; p.push(s, s);
+    db.run('INSERT INTO search_terms(term) VALUES(?)', String(q.q).slice(0, 120)).catch(() => {}); }
   if (q.category) { w.push('(c.slug=? OR c.id=?)'); p.push(String(q.category), int(q.category, -1)); }
   if (q.brand) { w.push('p.brand=?'); p.push(String(q.brand)); }
   if (q.condition) { w.push('p.`condition`=?'); p.push(String(q.condition)); }
@@ -751,7 +820,11 @@ pub.post('/warranty/check', limit(20, 3600e3), h(async (req, res) => {
   const end = new Date(r.created_at.replace(' ', 'T')); end.setMonth(end.getMonth() + (r.warranty_months || 0));
   res.json({ name: r.name, imei: r.imei, sold_at: r.created_at.slice(0, 10), warranty_months: r.warranty_months, ends_at: end.toLocaleDateString('sv-SE'), active: end >= new Date() });
 }));
-app.use('/api/public', pub);
+app.use('/api/public', (req, res, next) => {
+  if (req.method === 'GET' && /^\/(home|categories|settings|pages)/.test(req.path)) res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+  else if (req.method === 'GET' && req.path.startsWith('/products')) res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+  next();
+}, pub);
 
 app.use('/api', async (req, res) => res.status(404).json({ error: 'غير موجود' }));
 

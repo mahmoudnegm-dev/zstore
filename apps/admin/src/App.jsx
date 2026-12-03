@@ -3,7 +3,7 @@ import Icon from './icons.jsx';
 import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
 import { api, setUnauthorizedHandler } from './api.js';
 import { Toast } from './ui.jsx';
-import { Dashboard, Customers, Suppliers, Expenses, Reports, Users, Settings, Backup, Logs, Content } from './pages.jsx';
+import { Dashboard, Customers, Suppliers, Expenses, Reports, Users, Settings, Backup, Logs, Content, Analytics } from './pages.jsx';
 import { POS, Sales, Products, Inventory, Purchases, Repairs, Orders, Messages } from './pages2.jsx';
 
 const NAV = [
@@ -19,6 +19,7 @@ const NAV = [
   ['repairs', 'الصيانة', 'wrench', 'repairs', 'الخدمات'],
   ['expenses', 'المصروفات', 'wallet', 'expenses', 'المالية'],
   ['reports', 'التقارير', 'chart', 'reports', 'المالية'],
+  ['analytics', 'تحليلات الموقع', 'chart', 'reports', 'المالية'],
   ['content', 'محتوى الموقع', 'image', 'content', 'الإدارة'],
   ['messages', 'الرسائل', 'mail', ['orders', 'content'], 'الإدارة'],
   ['users', 'المستخدمون', 'lock', 'users', 'الإدارة'],
@@ -76,6 +77,7 @@ function Shell({ me, onLogout }) {
           <button className="btn ghost sm menu-btn" onClick={() => setOpen(true)} aria-label="القائمة"><Icon n="menu" /></button>
           <h1>{cur ? cur[1] : 'Z.STORE'}</h1>
           <span className="muted" style={{ fontSize: '.85rem' }}>{me.name} · <span className="badge ok">{me.role_label}</span></span>
+          <Notify />
           <PasswordBtn />
           <button className="btn ghost sm" onClick={logout}>خروج</button>
         </div>
@@ -85,13 +87,51 @@ function Shell({ me, onLogout }) {
             {R('pos', <POS me={me} />, 'sales')}{R('sales', <Sales me={me} />, 'sales')}{R('orders', <Orders />, 'orders')}
             {R('customers', <Customers me={me} />, 'customers')}{R('products', <Products me={me} />, ['products', 'products_view'])}
             {R('inventory', <Inventory />, 'inventory')}{R('suppliers', <Suppliers />, 'suppliers')}{R('purchases', <Purchases />, 'purchases')}
-            {R('repairs', <Repairs />, 'repairs')}{R('expenses', <Expenses />, 'expenses')}{R('reports', <Reports />, 'reports')}
+            {R('repairs', <Repairs />, 'repairs')}{R('expenses', <Expenses />, 'expenses')}{R('reports', <Reports />, 'reports')}{R('analytics', <Analytics />, 'reports')}
             {R('content', <Content />, 'content')}{R('messages', <Messages />, ['orders', 'content'])}{R('users', <Users me={me} />, 'users')}
             {R('settings', <Settings />, 'settings')}{R('backup', <Backup />, 'backup')}{R('logs', <Logs />, 'logs')}
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </div>
       </div>
+    </div>
+  );
+}
+
+function Notify() {
+  const [d, setD] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(() => Number(localStorage.getItem('zs_notif_seen') || 0));
+  const box = React.useRef(null);
+  useEffect(() => {
+    let on = true;
+    const load = () => api('/notifications').then(x => on && setD(x)).catch(() => {});
+    load();
+    const t = setInterval(load, 60000);
+    return () => { on = false; clearInterval(t); };
+  }, []);
+  useEffect(() => {
+    const h = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
+  }, []);
+  const total = d ? d.counts.messages + d.counts.orders : 0;
+  useEffect(() => { if (total > seen) { try { localStorage.setItem('zs_notif_seen', String(total)); } catch (_) {} } }, [total]);
+  const fresh = total - seen;
+  return (
+    <div className="notify" ref={box}>
+      <button className="btn ghost sm bell" onClick={() => setOpen(o => !o)} aria-label="الإشعارات">
+        <Icon n="mail" size={16} />{total > 0 && <span className={'nbadge' + (fresh > 0 ? ' hot' : '')}>{total}</span>}
+      </button>
+      {open && <div className="notifpanel">
+        <div className="nphead">الإشعارات <span className="muted">{total}</span></div>
+        {!d && <div className="empty">...</div>}
+        {d && d.orders.map(o => <NavLink key={'o' + o.id} to="/orders" className="npitem" onClick={() => setOpen(false)}>
+          <b>طلب جديد {o.code}</b><span>{o.name} · {o.phone}</span><span className="muted">{Number(o.total).toLocaleString('en-US')} ج.م</span></NavLink>).slice(0, 4)}
+        {d && d.messages.map(m => <NavLink key={'m' + m.id} to="/messages" className="npitem" onClick={() => setOpen(false)}>
+          <b>رسالة جديدة · {m.name}</b><span>{(m.body || '').slice(0, 70)}</span><span className="muted">{m.phone || ''}</span></NavLink>).slice(0, 4)}
+        {d && !total && <div className="empty">لا توجد إشعارات جديدة</div>}
+        <div className="npfoot"><NavLink to="/messages" onClick={() => setOpen(false)}>كل الرسائل</NavLink><NavLink to="/orders" onClick={() => setOpen(false)}>كل الطلبات</NavLink></div>
+      </div>}
     </div>
   );
 }

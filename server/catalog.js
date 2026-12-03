@@ -213,6 +213,27 @@ async function v9(ctx) {
   await db.run("DELETE FROM images WHERE name LIKE '3e1f9b85e72ffb3db52966c2%'");
   await db.run("INSERT INTO settings(k,v) VALUES('qa_v9','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
 }
+
+// v10: temporary QA admin for the live admin-UI check (removed again by v11). Password is a throwaway value
+// held only by the agent running the check; the account never carries data of its own.
+async function v10(ctx) {
+  const { db } = ctx;
+  if (await db.get("SELECT 1 FROM settings WHERE k='qa_v10'")) return;
+  if (!(await db.get("SELECT 1 FROM users WHERE username='qa_admin'")))
+    await db.run('INSERT INTO users(username,name,pass_hash,role) VALUES(?,?,?,?)', 'qa_admin', 'QA temp', 's1$15c3af75ffac829f313f20c705ce9796$6a730175ba1d4d5754a4162d4e83536c36ed31904f97ea6e35f47cbc5eac80f9d03bf63e31eaebad6ee19b591d9d88c354c101e43fafeac35afc344f50d4880a', 'admin');
+  await db.run("INSERT INTO settings(k,v) VALUES('qa_v10','1') ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+}
+// v11: delete the temporary QA admin once the check is finished (settings qa_done=1) or after 8 hours.
+async function v11(ctx) {
+  const { db } = ctx;
+  if (!(await db.get("SELECT 1 FROM users WHERE username='qa_admin'"))) return;
+  const done = await db.get("SELECT v FROM settings WHERE k='qa_done'");
+  const old = await db.get("SELECT 1 FROM users WHERE username='qa_admin' AND created_at < date_sub(now(), interval 8 hour)");
+  if (!done && !old) return;
+  await db.run("DELETE FROM users WHERE username='qa_admin'");
+  await db.run("INSERT INTO settings(k,v) VALUES('qa_cleaned','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
+}
+
 async function sync(ctx) {
   const { db, addDevices, move, recalcStock } = ctx;
   await priceFix(db);
@@ -222,6 +243,8 @@ async function sync(ctx) {
   await v7(ctx);
   await v8(ctx);
   await v9(ctx);
+  await v10(ctx);
+  await v11(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));

@@ -19,7 +19,7 @@ export function Products({ me }) {
       fields={[
         { k: 'name', l: 'اسم المنتج', full: true }, { k: 'brand', l: 'الماركة' }, { k: 'category_id', l: 'القسم', t: 'select', opts: catOpts },
         { k: 'price', l: 'سعر البيع', t: 'number' }, { k: 'old_price', l: 'السعر قبل الخصم', t: 'number' }, ...(cost ? [{ k: 'cost', l: 'سعر التكلفة', t: 'number' }] : []),
-        { k: 'stock', l: 'الكمية الافتتاحية', t: 'number', hide: f => !!f.id || !!f.track_imei }, { k: 'min_stock', l: 'حد التنبيه', t: 'number' }, { k: 'warranty_months', l: 'الضمان (شهر)', t: 'number' },
+        { k: 'stock', l: 'الكمية المتاحة', t: 'number', hide: f => !!f.track_imei }, { k: 'min_stock', l: 'حد التنبيه', t: 'number' }, { k: 'warranty_months', l: 'الضمان (شهر)', t: 'number' },
         { k: 'condition', l: 'الحالة', t: 'select', opts: CONDITIONS }, { k: 'colors', l: 'الألوان (مفصولة بفاصلة)' }, { k: 'storages', l: 'السعات (مفصولة بفاصلة)' },
         { k: 'cimg', l: 'صور الألوان (صورة لكل لون، اكتب الألوان أولاً)', t: 'colorimgs', full: true }, { k: 'barcode', l: 'الباركود', ltr: true }, { k: 'sku', l: 'SKU', ltr: true }, { k: 'image', l: 'الصورة الرئيسية', t: 'image' },
         { k: 'description', l: 'الوصف', t: 'textarea', rows: 4 },
@@ -140,6 +140,7 @@ export function Inventory() {
   const [tab, setTab] = useState('stock');
   const [rows, reload] = useLoad('/inventory');
   const [adj, setAdj] = useState(null);
+  const [setStock, setSetStock] = useState(null);
   const [dev, setDev] = useState(null);
   const [devs, reloadDevs] = useLoad(dev ? `/devices?product_id=${dev.id}` : '/devices?limit=1');
   const [add, setAdd] = useState('');
@@ -147,12 +148,16 @@ export function Inventory() {
   const [q, setQ] = useState('');
   const toast = useToast();
   const save = async () => { try { await api('/inventory/adjust', { method: 'POST', body: adj }); setAdj(null); reload(); toast('تم التعديل'); } catch (e) { toast(e.message, true); } };
+  const saveSet = async () => { try { const r = await api('/inventory/set', { method: 'POST', body: setStock }); setSetStock(null); reload(); toast('الرصيد الآن ' + r.stock); } catch (e) { toast(e.message, true); } };
+  const movers = [...(rows || [])].sort((a, b) => (b.sold30 || 0) - (a.sold30 || 0)).slice(0, 8);
   const addDevices = async () => { try { const r = await api('/devices', { method: 'POST', body: { product_id: dev.id, imeis: add } }); toast(`تمت إضافة ${r.added}`); setAdd(''); reloadDevs(); reload(); } catch (e) { toast(e.message, true); } };
   const delDev = async d => { try { await api('/devices/' + d.id, { method: 'DELETE' }); reloadDevs(); reload(); } catch (e) { toast(e.message, true); } };
   const list = (rows || []).filter(r => (!onlyLow || r.low) && (!q || r.name.toLowerCase().includes(q.toLowerCase())));
   return <>
     <div className="tools"><input className="input" placeholder="بحث" value={q} onChange={e => setQ(e.target.value)} /><label style={{ display: 'flex', gap: 6 }}><input type="checkbox" checked={onlyLow} onChange={e => setLow(e.target.checked)} /> النقص فقط</label></div>
-    <Table rows={rows && list} cols={[{ h: 'المنتج', k: 'name' }, { h: 'القسم', k: 'category_name' }, { h: 'الكمية', num: true, r: r => <span className={'badge ' + (r.low ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'الحد الأدنى', num: true, k: 'min_stock' }, { h: '', r: r => r.track_imei ? <button className="btn sm" onClick={() => setDev(r)}>الأجهزة / IMEI</button> : <button className="btn ghost sm" onClick={() => setAdj({ product_id: r.id, name: r.name, qty: 0, note: '' })}>تسوية</button> }]} />
+    {movers.length > 0 && <div className="card" style={{ padding: 14, marginBottom: 14 }}><b>الأكثر حركة (آخر 30 يوم):</b> {movers.filter(m => m.sold30 > 0).map(m => <span key={m.id} className="badge ok" style={{ marginInlineEnd: 8 }}>{m.name} · {m.sold30}</span>)}{!movers.some(m => m.sold30 > 0) && <span className="muted">لا توجد مبيعات بعد</span>}</div>}
+    <Table rows={rows && list} cols={[{ h: 'المنتج', k: 'name' }, { h: 'القسم', k: 'category_name' }, { h: 'المتاح', num: true, r: r => <span className={'badge ' + (r.low ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'مُباع', num: true, r: r => r.sold || 0 }, { h: 'آخر 30 يوم', num: true, r: r => r.sold30 || 0 }, { h: 'الحد الأدنى', num: true, k: 'min_stock' }, { h: '', r: r => r.track_imei ? <button className="btn sm" onClick={() => setDev(r)}>الأجهزة / IMEI</button> : <div className="row2"><button className="btn sm" onClick={() => setSetStock({ product_id: r.id, name: r.name, stock: r.stock, note: '' })}>تعيين الكمية</button><button className="btn ghost sm" onClick={() => setAdj({ product_id: r.id, name: r.name, qty: 0, note: '' })}>تسوية</button></div> }]} />
+    {setStock && <Modal title={`رصيد المخزون: ${setStock.name}`} onClose={() => setSetStock(null)} footer={<button className="btn" onClick={saveSet}>حفظ</button>}><div className="fgrid"><Field label="الكمية المتاحة الآن"><input className="input" type="number" min="0" value={setStock.stock} onChange={e => setSetStock({ ...setStock, stock: e.target.value })} /></Field><Field label="ملاحظة (اختياري)"><input className="input" value={setStock.note} onChange={e => setSetStock({ ...setStock, note: e.target.value })} /></Field></div></Modal>}
     {adj && <Modal title={`تسوية مخزون: ${adj.name}`} onClose={() => setAdj(null)} footer={<button className="btn" onClick={save}>حفظ</button>}><div className="fgrid"><Field label="الكمية (+ وارد / - صادر)"><input className="input" type="number" value={adj.qty} onChange={e => setAdj({ ...adj, qty: e.target.value })} /></Field><Field label="السبب"><input className="input" value={adj.note} onChange={e => setAdj({ ...adj, note: e.target.value })} /></Field></div></Modal>}
     {dev && <Modal title={`أجهزة ${dev.name}`} wide onClose={() => setDev(null)}>
       <Field label="إضافة أرقام IMEI (واحد في كل سطر أو مفصولة بمسافة)"><textarea className="input" rows={3} dir="ltr" value={add} onChange={e => setAdd(e.target.value)} /></Field><div style={{ margin: '10px 0' }}><button className="btn" onClick={addDevices} disabled={!add.trim()}>إضافة للمخزون</button></div>
@@ -245,7 +250,27 @@ export function Orders() {
   return <Table rows={rows} cols={[{ h: 'الكود', r: r => <bdi>{r.code}</bdi> }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'العميل', r: r => <>{r.name}<div className="muted" style={{ fontSize: '.75rem' }}><bdi>{r.phone}</bdi> {r.address}</div></> }, { h: 'البنود', r: r => r.items.map((i, k) => <div key={k} style={{ fontSize: '.82rem' }}>{i.name} × {i.qty}</div>) }, { h: 'الإجمالي', num: true, r: r => money(r.total) }, { h: 'الحالة', r: r => <select className="input" value={r.status} onChange={e => set(r, e.target.value)}>{Object.entries(OS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select> }, { h: '', r: r => r.status !== 'completed' && r.status !== 'cancelled' && <button className="btn sm" onClick={() => toPos(r)}>تحويل لفاتورة</button> }]} />;
 }
 export function Messages() {
+  const [tab, setTab] = useState('new');
   const [rows, reload] = useLoad('/messages');
-  const mark = async (m) => { await api('/messages/' + m.id, { method: 'PUT', body: { status: m.status === 'new' ? 'done' : 'new' } }); reload(); };
-  return <Table rows={rows} cols={[{ h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'النوع', r: r => <span className="badge">{({ contact: 'تواصل', repair: 'صيانة', warranty: 'ضمان' })[r.kind] || r.kind}</span> }, { h: 'الاسم', k: 'name' }, { h: 'الهاتف', r: r => <bdi>{r.phone}</bdi> }, { h: 'الرسالة', k: 'body' }, { h: '', r: r => <button className={'btn sm ' + (r.status === 'new' ? '' : 'ghost')} onClick={() => mark(r)}>{r.status === 'new' ? 'تمت المعالجة' : 'إعادة فتح'}</button> }]} />;
+  const toast = useToast();
+  const mark = async m => { try { await api('/messages/' + m.id, { method: 'PUT', body: { status: m.status === 'new' ? 'done' : 'new' } }); reload(); } catch (e) { toast(e.message, true); } };
+  const markAll = async () => { const list = (rows || []).filter(r => r.status === 'new'); for (const m of list) { try { await api('/messages/' + m.id, { method: 'PUT', body: { status: 'done' } }); } catch (_) {} } reload(); toast('تم تعليم الكل كمقروء'); };
+  const all = rows || [], fresh = all.filter(r => r.status === 'new');
+  const list = tab === 'new' ? fresh : all;
+  const wa = m => m.phone ? `https://wa.me/${String(m.phone).replace(/\D/g, '')}` : null;
+  return <>
+    <div className="tools">
+      <button className={'btn ' + (tab === 'new' ? '' : 'ghost')} onClick={() => setTab('new')}>غير مقروءة ({fresh.length})</button>
+      <button className={'btn ' + (tab === 'all' ? '' : 'ghost')} onClick={() => setTab('all')}>كل الرسائل ({all.length})</button>
+      {fresh.length > 0 && <button className="btn ghost" onClick={markAll}>تعليم الكل كمقروء</button>}
+    </div>
+    <Table rows={list} empty="لا توجد رسائل" cols={[
+      { h: 'التاريخ', r: r => dt(r.created_at) },
+      { h: 'النوع', r: r => <span className="badge">{({ contact: 'تواصل', repair: 'صيانة', warranty: 'ضمان' })[r.kind] || r.kind}</span> },
+      { h: 'الاسم', r: r => <>{r.name}{r.status === 'new' && <span className="badge warn" style={{ marginInlineStart: 6 }}>جديدة</span>}</> },
+      { h: 'الهاتف', r: r => r.phone ? <a href={wa(r)} target="_blank" rel="noreferrer"><bdi>{r.phone}</bdi></a> : '—' },
+      { h: 'الرسالة', r: r => <div style={{ maxWidth: 460, whiteSpace: 'pre-line' }}>{r.body}</div> },
+      { h: '', r: r => <div className="row2">{r.phone && <a className="btn ghost sm" href={wa(r)} target="_blank" rel="noreferrer">رد واتساب</a>}<button className={'btn sm ' + (r.status === 'new' ? '' : 'ghost')} onClick={() => mark(r)}>{r.status === 'new' ? 'تمت المعالجة' : 'إعادة فتح'}</button></div> },
+    ]} />
+  </>;
 }

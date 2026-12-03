@@ -168,3 +168,39 @@ export function Logs() {
     <Table rows={rows} cols={[{ h: 'الوقت', r: r => dt(r.created_at) }, { h: 'المستخدم', r: r => <bdi>{r.username}</bdi> }, { h: 'العملية', r: r => <span className="badge">{r.action}</span> }, { h: 'الكيان', r: r => `${r.entity || ''} ${r.entity_id || ''}` }, { h: 'تفاصيل', r: r => <span className="muted" style={{ fontSize: '.8rem' }}>{r.detail}</span> }, { h: 'IP', r: r => <bdi>{r.ip}</bdi> }]} />
   </>;
 }
+
+export function Analytics() {
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(today());
+  const [d, reload, err] = useLoad(`/analytics?from=${from}&to=${to}`);
+  const max = Math.max(1, ...((d && d.daily) || []).map(x => x.views));
+  if (err) return <div className="err">{err}</div>;
+  if (!d) return <div className="spinner" />;
+  const perVisit = d.visitors ? (d.views / d.visitors).toFixed(1) : '0';
+  return <>
+    <div className="tools">
+      <Field label="من"><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field>
+      <Field label="إلى"><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>
+      <button className="btn ghost" onClick={reload}>تحديث</button>
+    </div>
+    <div className="stats">
+      <Stat l="زوار الموقع" v={d.visitors} c="mint" sub="جلسات فريدة" />
+      <Stat l="مشاهدات الصفحات" v={d.views} sub={`${perVisit} صفحة لكل زائر`} />
+      <Stat l="من الموبايل" v={(d.by_device.find(x => x.device === 'mobile') || {}).views || 0} sub={`ديسكتوب ${(d.by_device.find(x => x.device === 'desktop') || {}).views || 0}`} />
+      <Stat l="أكثر منتج مشاهدة" v={<span className="name">{d.top_products[0] ? d.top_products[0].name : '—'}</span>} sub={d.top_products[0] ? `${d.top_products[0].views} مشاهدة` : ''} />
+      <Stat l="الأكثر مبيعاً" v={<span className="name">{d.best_sellers[0] ? d.best_sellers[0].name : '—'}</span>} sub={d.best_sellers[0] ? `${d.best_sellers[0].qty} قطعة` : ''} />
+      <Stat l="الأكثر طلباً من الموقع" v={<span className="name">{d.most_requested[0] ? d.most_requested[0].name : '—'}</span>} sub={d.most_requested[0] ? `${d.most_requested[0].qty} طلب` : ''} />
+    </div>
+    <div className="card"><h3 style={{ margin: '14px 16px 0' }}>المشاهدات يومياً</h3>
+      <div className="chart" style={{ paddingBottom: 30 }}>{d.daily.length ? d.daily.map(x => <div key={x.day} className="b" title={`${x.day}: ${x.views} مشاهدة · ${x.visitors} زائر`} style={{ height: (x.views / max * 100) + '%' }}><span>{x.day.slice(5)}</span></div>) : <span className="muted">لا توجد بيانات بعد</span>}</div></div>
+    <div className="grid2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))', gap: 16, marginTop: 16 }}>
+      <div><h3>الصفحات الأكثر استخداماً</h3><Table rows={d.top_pages} cols={[{ h: 'الصفحة', r: r => <bdi>{r.path}</bdi> }, { h: 'مشاهدات', num: true, k: 'views' }, { h: 'زوار', num: true, k: 'visitors' }]} /></div>
+      <div><h3>الأقسام الأكثر تصفحاً</h3><Table rows={d.sections} cols={[{ h: 'القسم', r: r => <bdi>{r.section}</bdi> }, { h: 'مشاهدات', num: true, k: 'views' }, { h: 'زوار', num: true, k: 'visitors' }]} /></div>
+      <div><h3>المنتجات الأكثر مشاهدة</h3><Table rows={d.top_products} cols={[{ h: 'المنتج', k: 'name' }, { h: 'مشاهدات', num: true, k: 'views' }, { h: 'زوار', num: true, k: 'visitors' }]} /></div>
+      <div><h3>الأكثر مبيعاً</h3><Table rows={d.best_sellers} cols={[{ h: 'المنتج', k: 'name' }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'الإيراد', num: true, r: r => money(r.revenue) }]} /></div>
+      <div><h3>الأكثر طلباً من الموقع</h3><Table rows={d.most_requested} cols={[{ h: 'المنتج', k: 'name' }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'عدد الطلبات', num: true, k: 'orders' }]} /></div>
+      <div><h3>أكثر كلمات البحث</h3><Table rows={d.searches} cols={[{ h: 'الكلمة', k: 'term' }, { h: 'العدد', num: true, k: 'n' }]} /></div>
+    </div>
+    <p className="muted" style={{ marginTop: 14 }}>يبدأ تسجيل زيارات الموقع من لحظة نشر هذا التحديث؛ الأرقام السابقة غير متاحة.</p>
+  </>;
+}

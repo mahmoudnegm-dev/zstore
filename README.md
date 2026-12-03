@@ -163,3 +163,9 @@ MIT, see [LICENSE](LICENSE).
 
 ## Product photos notice
 Some product images are official press images and Wikimedia Commons photos, used for a **non-commercial portfolio demo only**. Replace them with shop-owned photos before real commercial use. Sources and licenses: [docs/IMAGE-SOURCES.md](docs/IMAGE-SOURCES.md).
+
+## Media assets (demo only)
+
+Product photos, brand banner videos and category imagery are the property of Apple, Samsung and Xiaomi and are used here for a non-commercial portfolio demo. See `docs/IMAGE-SOURCES.md` for every source. **Replace all of them with photos and videos of your own stock before any commercial use.** Prices in the demo catalog follow public Amazon.eg listings and are not offers.
+
+<!-- media-note -->

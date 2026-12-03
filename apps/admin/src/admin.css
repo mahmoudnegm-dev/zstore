@@ -38,3 +38,17 @@ table.t td.num,table.t th.num{text-align:end;font-variant-numeric:tabular-nums}
 @media print{body{background:#fff;color:#000}.side,.bar,.modal header,.modal footer,.noprint{display:none!important}.modal-bg{position:static;background:none;padding:0}.modal{border:0;box-shadow:none;background:#fff;color:#000;max-height:none;width:100%}.modal *{color:#000!important}}
 .ico{vertical-align:middle;flex:none}
 .sidebar nav a span{display:inline-grid;place-items:center}
+
+/* notifications */
+.notify{position:relative}
+.bell{position:relative;padding:7px 10px!important}
+.nbadge{position:absolute;top:-6px;inset-inline-end:-6px;background:#e23b52;color:#fff;border-radius:99px;font-size:.68rem;font-weight:800;min-width:18px;height:18px;display:grid;place-items:center;padding:0 4px}
+.nbadge.hot{box-shadow:0 0 0 3px rgba(226,59,82,.22)}
+.notifpanel{position:absolute;top:calc(100% + 10px);inset-inline-end:0;width:min(360px,90vw);background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px rgba(15,25,50,.18);z-index:200;overflow:hidden}
+.nphead{display:flex;justify-content:space-between;padding:12px 14px;font-weight:800;border-bottom:1px solid var(--line)}
+.npitem{display:flex;flex-direction:column;gap:2px;padding:10px 14px;border-bottom:1px solid #f0f2f6;font-size:.86rem}
+.npitem b{font-size:.88rem}
+.npitem:hover{background:#f7f9fc}
+.npfoot{display:flex;justify-content:space-between;padding:10px 14px;font-size:.85rem;font-weight:700}
+.stat .v .name{display:block;font-size:1.05rem;line-height:1.5;max-width:100%;overflow-wrap:anywhere}
+.stats{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))!important}
