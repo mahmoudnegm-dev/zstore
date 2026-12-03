@@ -313,6 +313,21 @@ function Picture({ src, alt, eager, className, onClick }) {
     <img src={src} alt={alt || ''} className={className} onClick={onClick} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} />
   </picture>;
 }
+// Only the video that is actually on screen loads and plays: one heavy clip at a time, poster first.
+function LazyVideo({ src, poster, className, label }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const v = ref.current; if (!v) return;
+    if (!('IntersectionObserver' in window)) { v.src = src; v.play && v.play().catch(() => {}); return; }
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      if (e.isIntersecting) { if (v.getAttribute('src') !== src) v.setAttribute('src', src); if (v.play) v.play().catch(() => {}); }
+      else if (v.pause) v.pause();
+    }), { threshold: 0.2 });
+    io.observe(v);
+    return () => io.disconnect();
+  }, [src]);
+  return <video ref={ref} className={className} poster={poster} muted loop playsInline preload="none" aria-label={label} />;
+}
 function Img({ src, alt, eager }) { return src ? <Picture src={src} alt={alt} eager={eager} /> : <span className="ph"><Icon n="phone" size={44} /></span>; }
 
 function ProductCard({ p }) {
@@ -402,7 +417,7 @@ function BrandHero({ slug, title, subtitle }) {
   const tag = t('hero_' + slug + '_tag');
   return (
     <section className={'bhero ' + art.cls}>
-      <video className="bvid" src={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}.mp4`} autoPlay muted loop playsInline preload="auto" aria-hidden="true" />
+      <LazyVideo className="bvid" src={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}.mp4`} poster={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}-poster.jpg`} />
       <div className="bwrap container">
         <div className="btxt">
           <span className="pill">{tag}</span>
@@ -423,7 +438,7 @@ function OfferCards({ offers }) {
     <div className="offer" key={b.id}>
       <div className="pic">
         {b.video
-          ? <video src={b.video} poster={b.image || undefined} autoPlay muted loop playsInline preload="metadata" aria-hidden="true" />
+          ? <LazyVideo src={b.video} poster={b.image || undefined} />
           : b.image ? <div className="fill" style={{ backgroundImage: `url(${b.image})` }} /> : null}
       </div>
       <div className="b"><h3>{tr(b.title)}</h3><p>{tr(b.subtitle)}</p><Link className="btn sm" to={b.link || '/products?offers=1'}>{tr(b.button_text) || t('see_offer')}</Link></div>
@@ -470,7 +485,7 @@ function Home() {
         <h2 className="title">Z.STORE</h2>
         <div className="about">
           <div><p>{aboutPage ? aboutPage.content : settings.tagline}</p><Link className="btn" to="/page/about">{t('about_more')}</Link></div>
-          <div className="pic vid"><video src="/videos/about.mp4" poster="/banners/about-poster.jpg" autoPlay muted loop playsInline preload="metadata" aria-label="Z.STORE" /></div>
+          <div className="pic vid"><LazyVideo src="/videos/about.mp4" poster="/banners/about-poster.jpg" label="Z.STORE" /></div>
         </div></div></section>
       {d.offers.length > 0 && <section className="sec alt" id="offers"><div className="container"><h2 className="title">{t('offers')}</h2><OfferCards offers={d.offers} /></div></section>}
       {d.newest.length > 0 && <section className="sec" id="newest"><div className="container"><h2 className="title">{t('latest')}</h2>
