@@ -204,3 +204,30 @@ export function Analytics() {
     <p className="muted" style={{ marginTop: 14 }}>يبدأ تسجيل زيارات الموقع من لحظة نشر هذا التحديث؛ الأرقام السابقة غير متاحة.</p>
   </>;
 }
+
+export function Warranty() {
+  const [q, setQ] = useState('');
+  const [tab, setTab] = useState('all');
+  const [rows] = useLoad(`/warranty?q=${encodeURIComponent(q)}`);
+  const all = rows || [];
+  const list = tab === 'active' ? all.filter(r => r.active) : tab === 'expired' ? all.filter(r => !r.active) : all;
+  return <>
+    <div className="tools">
+      <input className="input" placeholder="بحث: IMEI أو منتج أو فاتورة أو عميل" value={q} onChange={e => setQ(e.target.value)} />
+      <button className={'btn ' + (tab === 'all' ? '' : 'ghost')} onClick={() => setTab('all')}>الكل ({all.length})</button>
+      <button className={'btn ' + (tab === 'active' ? '' : 'ghost')} onClick={() => setTab('active')}>ساري ({all.filter(r => r.active).length})</button>
+      <button className={'btn ' + (tab === 'expired' ? '' : 'ghost')} onClick={() => setTab('expired')}>منتهي ({all.filter(r => !r.active).length})</button>
+    </div>
+    <Table rows={list} empty="لا توجد أجهزة مسجلة بضمان" cols={[
+      { h: 'المنتج', k: 'name' },
+      { h: 'IMEI', r: r => <bdi>{r.imei}</bdi> },
+      { h: 'الفاتورة', r: r => <bdi>{r.invoice_no}</bdi> },
+      { h: 'العميل', r: r => <>{r.customer_name || 'نقدي'}<div className="muted" style={{ fontSize: '.75rem' }}><bdi>{r.customer_phone || ''}</bdi></div></> },
+      { h: 'تاريخ البيع', r: r => (r.sold_at || '').slice(0, 10) },
+      { h: 'الضمان', num: true, r: r => `${r.warranty_months} شهر` },
+      { h: 'ينتهي', r: r => r.ends_at },
+      { h: 'الحالة', r: r => r.active ? <span className="badge ok">ساري · {r.days_left} يوم</span> : <span className="badge bad">منتهي</span> },
+    ]} />
+    <p className="muted">تُبنى هذه القائمة تلقائياً من الفواتير المكتملة: كل جهاز له IMEI ومدة ضمان مسجلة. العميل يتحقق من ضمانه بنفسه من صفحة الضمان في الموقع.</p>
+  </>;
+}

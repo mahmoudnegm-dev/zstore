@@ -618,6 +618,20 @@ app.get('/api/dashboard', requireAuth, h(async (req, res) => {
   res.json(out);
 }));
 
+// ---------- warranty register (sold devices with IMEI + warranty months) ----------
+app.get('/api/warranty', P('reports', 'repairs', 'sales'), h(async (req, res) => {
+  const w = ["s.status='completed'", 'i.imei IS NOT NULL'], p = [];
+  if (req.query.q) { w.push('(i.imei LIKE ? OR i.name LIKE ? OR s.invoice_no LIKE ? OR c.name LIKE ?)'); const q = '%' + String(req.query.q).slice(0, 40) + '%'; p.push(q, q, q, q); }
+  if (isDate(req.query.from)) { w.push('date(s.created_at)>=?'); p.push(req.query.from); }
+  if (isDate(req.query.to)) { w.push('date(s.created_at)<=?'); p.push(req.query.to); }
+  const rows = await db.all(`SELECT i.id, i.name, i.imei, i.warranty_months, s.invoice_no, s.created_at sold_at, c.name customer_name, c.phone customer_phone,
+      DATE_ADD(s.created_at, INTERVAL i.warranty_months MONTH) ends_at
+    FROM sale_items i JOIN sales s ON s.id=i.sale_id LEFT JOIN customers c ON c.id=s.customer_id
+    WHERE ${w.join(' AND ')} ORDER BY s.created_at DESC LIMIT 500`, ...p);
+  const t = Date.now();
+  res.json(rows.map(r => { const end = new Date(String(r.ends_at).replace(' ', 'T')); const days = Math.ceil((end - t) / 864e5); return { ...r, ends_at: String(r.ends_at).slice(0, 10), days_left: days, active: days >= 0 ? 1 : 0 }; }));
+}));
+
 // ---------- analytics (visitors, pages, products) ----------
 app.get('/api/analytics', P('reports'), h(async (req, res) => {
   const to = isDate(req.query.to) ? req.query.to : today();

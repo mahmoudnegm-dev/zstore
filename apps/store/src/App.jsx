@@ -93,6 +93,9 @@ function Carousel({ children, label, speed = 40 }) {
   }, [n]);
   useEffect(() => {
     const el = ref.current; if (!el || !loop) return;
+    // The glide never stops for "reduce motion" (the owner's Windows reports it and he wants movement),
+    // it just runs at roughly half speed so the preference is still respected.
+    const slow = (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 0.45 : 1;
     const setA = el.querySelector('[data-set="a"]');
     const half = () => setA.offsetWidth + parseFloat(getComputedStyle(el).columnGap || 18);
     let pos = half(); el.scrollLeft = pos;
@@ -102,7 +105,7 @@ function Carousel({ children, label, speed = 40 }) {
       const h = half();
       if (paused.current) { pos = el.scrollLeft; }
       else {
-        pos -= speed * dt / 1000;
+        pos -= speed * slow * dt / 1000;
         if (pos <= 0) pos += h; else if (pos >= h * 2) pos -= h;
         const r = Math.round(pos); if (el.scrollLeft !== r) el.scrollLeft = r;
       }
