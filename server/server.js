@@ -137,11 +137,12 @@ app.post('/api/upload', requireAuth, async (req, res) => {
   if (!['products', 'content'].some(p => auth.can(req.user.role, p))) throw new HttpError(403, 'ليس لديك صلاحية');
   const m = /^data:(image\/(png|jpeg|webp|gif)|video\/(mp4|webm));base64,([A-Za-z0-9+/=]+)$/.exec(req.body.data || '');
   if (!m) throw bad('ملف غير صالح (صورة png/jpg/webp/gif أو فيديو mp4/webm)');
-  const buf = Buffer.from(m[5], 'base64');
   const isVideo = !!m[3];
+  const buf = Buffer.from(m[4], 'base64');
   if (buf.length > (isVideo ? 8 : 3) * 1024 * 1024) throw bad(isVideo ? 'الفيديو أكبر من 8MB، قم بضغطه' : 'الصورة أكبر من 3MB، قم بضغطها');
-  const name = crypto.randomBytes(12).toString('hex') + '.' + (m[2] === 'jpeg' ? 'jpg' : isVideo ? m[4] : m[2]);
-  await db.run('INSERT INTO images(name,mime,data) VALUES(?,?,?)', name, isVideo ? 'video/' + m[4] : 'image/' + m[2], buf);
+  const ext = isVideo ? m[3] : (m[2] === 'jpeg' ? 'jpg' : m[2]);
+  const name = crypto.randomBytes(12).toString('hex') + '.' + ext;
+  await db.run('INSERT INTO images(name,mime,data) VALUES(?,?,?)', name, isVideo ? 'video/' + m[3] : 'image/' + m[2], buf);
   await log(req, 'upload', 'image', name); res.json({ url: '/uploads/' + name });
 });
 app.get('/uploads/:name', async (req, res) => {
@@ -489,7 +490,9 @@ app.post('/api/returns', P('sales_void'), h(async (req, res) => {
   for (const w of want) {
     const it = await db.get('SELECT * FROM sale_items WHERE id=? AND sale_id=?', int(w.sale_item_id), s.id);
     if (!it) throw bad('بند غير موجود في هذه الفاتورة');
-    const qty = Math.max(0, Math.min(int(w.qty, 0), it.qty - await returnedQty(it.id)));
+    const remaining = it.qty - await returnedQty(it.id);
+    const qty = int(w.qty, 0);
+    if (qty > remaining) throw bad(`الكمية المطلوبة أكبر من المتاح في «${it.name}» (المتاح ${remaining})`);
     if (qty > 0) lines.push({ it, qty });
   }
   if (!lines.length) throw bad('الكميات المطلوبة مرتجعة بالفعل');
