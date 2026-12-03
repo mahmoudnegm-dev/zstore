@@ -234,6 +234,13 @@ async function v11(ctx) {
   await db.run("INSERT INTO settings(k,v) VALUES('qa_cleaned','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
 }
 
+// v12: optional banner video (the content screen uploads it; the poster stays in `image`).
+async function v12(ctx) {
+  const { db } = ctx;
+  const col = await db.get("SELECT 1 FROM information_schema.columns WHERE table_name='banners' AND column_name='video'");
+  if (!col) await db.run('ALTER TABLE banners ADD COLUMN video VARCHAR(400) NULL');
+}
+
 async function sync(ctx) {
   const { db, addDevices, move, recalcStock } = ctx;
   await priceFix(db);
@@ -245,6 +252,7 @@ async function sync(ctx) {
   await v9(ctx);
   await v10(ctx);
   await v11(ctx);
+  await v12(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));

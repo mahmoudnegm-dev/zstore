@@ -404,7 +404,11 @@ function OfferCards({ offers }) {
   const { t } = useLang();
   return <div className="offers">{offers.map(b => (
     <div className="offer" key={b.id}>
-      <div className="pic" style={b.image ? { backgroundImage: `url(${b.image})` } : undefined} />
+      <div className="pic">
+        {b.video
+          ? <video src={b.video} poster={b.image || undefined} autoPlay muted loop playsInline preload="metadata" aria-hidden="true" />
+          : b.image ? <div className="fill" style={{ backgroundImage: `url(${b.image})` }} /> : null}
+      </div>
       <div className="b"><h3>{tr(b.title)}</h3><p>{tr(b.subtitle)}</p><Link className="btn sm" to={b.link || '/products?offers=1'}>{tr(b.button_text) || t('see_offer')}</Link></div>
     </div>))}</div>;
 }

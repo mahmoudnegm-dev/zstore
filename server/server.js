@@ -135,12 +135,13 @@ app.put('/api/users/:id', P('users'), h(async (req, res) => {
 // ---------- upload (images are stored in MySQL so the API stays stateless / serverless-friendly) ----------
 app.post('/api/upload', requireAuth, async (req, res) => {
   if (!['products', 'content'].some(p => auth.can(req.user.role, p))) throw new HttpError(403, 'ليس لديك صلاحية');
-  const m = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(req.body.data || '');
-  if (!m) throw bad('صورة غير صالحة (png/jpg/webp/gif)');
-  const buf = Buffer.from(m[2], 'base64');
-  if (buf.length > 3 * 1024 * 1024) throw bad('الصورة أكبر من 3MB، قم بضغطها');
-  const name = crypto.randomBytes(12).toString('hex') + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
-  await db.run('INSERT INTO images(name,mime,data) VALUES(?,?,?)', name, 'image/' + m[1], buf);
+  const m = /^data:(image\/(png|jpeg|webp|gif)|video\/(mp4|webm));base64,([A-Za-z0-9+/=]+)$/.exec(req.body.data || '');
+  if (!m) throw bad('ملف غير صالح (صورة png/jpg/webp/gif أو فيديو mp4/webm)');
+  const buf = Buffer.from(m[5], 'base64');
+  const isVideo = !!m[3];
+  if (buf.length > (isVideo ? 8 : 3) * 1024 * 1024) throw bad(isVideo ? 'الفيديو أكبر من 8MB، قم بضغطه' : 'الصورة أكبر من 3MB، قم بضغطها');
+  const name = crypto.randomBytes(12).toString('hex') + '.' + (m[2] === 'jpeg' ? 'jpg' : isVideo ? m[4] : m[2]);
+  await db.run('INSERT INTO images(name,mime,data) VALUES(?,?,?)', name, isVideo ? 'video/' + m[4] : 'image/' + m[2], buf);
   await log(req, 'upload', 'image', name); res.json({ url: '/uploads/' + name });
 });
 app.get('/uploads/:name', async (req, res) => {

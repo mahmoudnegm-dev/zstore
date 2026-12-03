@@ -66,6 +66,28 @@ export function ImageInput({ value, onChange }) {
     </div>
   );
 }
+export function VideoInput({ value, onChange }) {
+  const toast = useToast();
+  const ref = useRef();
+  const pick = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      if (file.size > 8 * 1024 * 1024) throw new Error('الفيديو أكبر من 8MB، اضغطه أولاً (MP4/H.264)');
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('تعذر قراءة الملف')); r.readAsDataURL(file); });
+      const r = await api('/upload', { method: 'POST', body: { data } });
+      onChange(r.url);
+    } catch (x) { toast(x.message, true); }
+    e.target.value = '';
+  };
+  return (
+    <div className="row2" style={{ alignItems: 'center' }}>
+      {value && <video className="thumb" src={value} muted playsInline preload="metadata" style={{ width: 84, height: 84, objectFit: 'cover' }} />}
+      <input ref={ref} type="file" accept="video/mp4,video/webm" hidden onChange={pick} />
+      <button type="button" className="btn ghost sm" onClick={() => ref.current.click()}>{value ? 'تغيير الفيديو' : 'رفع فيديو'}</button>
+      {value && <button type="button" className="btn ghost sm" onClick={() => onChange('')}>حذف</button>}
+    </div>
+  );
+}
 function resize(file, max = 900) {
   return new Promise((res, rej) => {
     const img = new Image(); const u = URL.createObjectURL(file);
@@ -107,6 +129,7 @@ export function CrudPage({ path, title, columns, fields, defaults = {}, search =
                 : f.t === 'check' ? <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={!!form[f.k]} onChange={e => setForm({ ...form, [f.k]: e.target.checked ? 1 : 0 })} /> {f.text || 'نعم'}</label>
                 : f.t === 'colorimgs' ? <div style={{ display: 'grid', gap: 10 }}>{String(form.colors || '').split(',').map(x => x.trim()).filter(Boolean).map(c => <div key={c} style={{ display: 'flex', gap: 10, alignItems: 'center' }}><b style={{ minWidth: 90 }}>{c}</b><ImageInput value={(form.cimg || {})[c]} onChange={v => setForm({ ...form, cimg: { ...(form.cimg || {}), [c]: v } })} /></div>)}{!String(form.colors || '').trim() && <span className="muted">اكتب الألوان أولاً في خانة الألوان</span>}</div>
                 : f.t === 'image' ? <ImageInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
+                : f.t === 'video' ? <VideoInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
                 : <input className="input" type={f.t || 'text'} step={f.t === 'number' ? 'any' : undefined} value={form[f.k] ?? ''} onChange={e => setForm({ ...form, [f.k]: e.target.value })} dir={f.ltr ? 'ltr' : undefined} />}
             </Field>))}</div>
         </Modal>
