@@ -57,3 +57,9 @@ These are the moving banners on `/c/iphone`, `/c/samsung` and `/c/xiaomi`. Non-c
   - https://i02.appmifile.com/mi-com-product/fly-birds/xiaomi-15/pc_video/SilverFragment.mp4 (0:00-0:06)
 - **Samsung** — `brand-samsung.mp4`. Samsung serves its launch films only through a JS player and its own YouTube channel (not downloadable here), so this banner is a motion composition (slow push-in, light sweep, fade) over Samsung's official press renders `s-s25u.webp` and `s-fold7-navy.webp` from Samsung Mobile Press (https://www.samsungmobilepress.com/media-assets/galaxy-s25-ultra). Same 1600x900 / 24 fps format as the other two.
 - Accessories and Parts banners (`brand-accessories.mp4`, `brand-parts.mp4`) are original motion renders over this project's own product renders.
+
+## Posters, AVIF twins and generated frames
+
+- `apps/store/public/videos/brand-*-poster.jpg` — the first frame of each banner film (iPhone, Samsung, Xiaomi, Accessories, Parts), rendered locally with ffmpeg at 1280 px wide. They come from the same sources listed above, so the same note applies: replace them together with the film before any commercial use.
+- `apps/store/public/real/**/*.avif` — an AVIF copy of every WebP in the storefront artwork set (77 files, generated locally from the same pixels, roughly 60% smaller). The storefront serves AVIF through `<picture>` and falls back to the original WebP, so the WebP files stay in the repo and both must be replaced together when an image changes.
+- Videos on the storefront (hero, brand banners, about, product films) load and play only while on screen; posters are shown until then.
