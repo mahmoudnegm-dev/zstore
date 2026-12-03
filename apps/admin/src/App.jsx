@@ -4,7 +4,7 @@ import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom'
 import { api, setUnauthorizedHandler } from './api.js';
 import { Toast } from './ui.jsx';
 import { Dashboard, Customers, Suppliers, Expenses, Reports, Users, Settings, Backup, Logs, Content, Analytics, Warranty } from './pages.jsx';
-import { POS, Sales, Products, Inventory, Purchases, Repairs, Orders, Messages } from './pages2.jsx';
+import { POS, Sales, Products, Inventory, Purchases, Repairs, Orders, Messages, Returns } from './pages2.jsx';
 
 const NAV = [
   ['', 'الرئيسية', 'home', null, 'main'],
@@ -18,6 +18,7 @@ const NAV = [
   ['purchases', 'المشتريات', 'inbox', 'purchases', 'المخزون'],
   ['repairs', 'الصيانة', 'wrench', 'repairs', 'الخدمات'],
   ['warranty', 'الضمان', 'file', ['repairs', 'reports'], 'الخدمات'],
+  ['returns', 'المرتجعات', 'receipt', ['sales', 'reports'], 'المبيعات'],
   ['expenses', 'المصروفات', 'wallet', 'expenses', 'المالية'],
   ['reports', 'التقارير', 'chart', 'reports', 'المالية'],
   ['analytics', 'تحليلات الموقع', 'chart', 'reports', 'المالية'],
@@ -88,7 +89,7 @@ function Shell({ me, onLogout }) {
             {R('pos', <POS me={me} />, 'sales')}{R('sales', <Sales me={me} />, 'sales')}{R('orders', <Orders />, 'orders')}
             {R('customers', <Customers me={me} />, 'customers')}{R('products', <Products me={me} />, ['products', 'products_view'])}
             {R('inventory', <Inventory />, 'inventory')}{R('suppliers', <Suppliers />, 'suppliers')}{R('purchases', <Purchases />, 'purchases')}
-            {R('repairs', <Repairs />, 'repairs')}{R('warranty', <Warranty />, ['repairs', 'reports'])}{R('expenses', <Expenses />, 'expenses')}{R('reports', <Reports />, 'reports')}{R('analytics', <Analytics />, 'reports')}
+            {R('repairs', <Repairs />, 'repairs')}{R('warranty', <Warranty />, ['repairs', 'reports'])}{R('returns', <Returns me={me} />, ['sales', 'reports'])}{R('expenses', <Expenses />, 'expenses')}{R('reports', <Reports />, 'reports')}{R('analytics', <Analytics />, 'reports')}
             {R('content', <Content />, 'content')}{R('messages', <Messages />, ['orders', 'content'])}{R('users', <Users me={me} />, 'users')}
             {R('settings', <Settings />, 'settings')}{R('backup', <Backup />, 'backup')}{R('logs', <Logs />, 'logs')}
             <Route path="*" element={<Navigate to="/" />} />

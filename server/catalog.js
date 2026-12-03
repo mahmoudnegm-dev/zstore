@@ -241,6 +241,13 @@ async function v12(ctx) {
   if (!col) await db.run('ALTER TABLE banners ADD COLUMN video VARCHAR(400) NULL');
 }
 
+// v13: returns tables (partial/full returns with restock).
+async function v13(ctx) {
+  const { db } = ctx;
+  await db.run('CREATE TABLE IF NOT EXISTS sale_returns(id INT AUTO_INCREMENT PRIMARY KEY, sale_id INT NOT NULL, invoice_no VARCHAR(20), customer_id INT NULL, total DOUBLE NOT NULL DEFAULT 0, refund_method VARCHAR(40), reason VARCHAR(300), user_id INT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX ix_ret_date(created_at), INDEX ix_ret_sale(sale_id))');
+  await db.run('CREATE TABLE IF NOT EXISTS sale_return_items(id INT AUTO_INCREMENT PRIMARY KEY, return_id INT NOT NULL, sale_item_id INT NULL, product_id INT NULL, name VARCHAR(250), qty INT NOT NULL, price DOUBLE NOT NULL, imei VARCHAR(30), INDEX ix_ri_ret(return_id), INDEX ix_ri_item(sale_item_id))');
+}
+
 async function sync(ctx) {
   const { db, addDevices, move, recalcStock } = ctx;
   await priceFix(db);
@@ -253,6 +260,7 @@ async function sync(ctx) {
   await v10(ctx);
   await v11(ctx);
   await v12(ctx);
+  await v13(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));

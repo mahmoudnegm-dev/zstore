@@ -444,6 +444,76 @@ app.post('/api/sales/:id/void', P('sales_void'), h(async (req, res) => {
   });
   await log(req, 'void_sale', 'sales', s.id, { invoice: s.invoice_no, reason: req.body.reason }); res.json({ ok: true });
 }));
+// ---------- returns (مرتجعات) : partial or full, restocks, keeps the original invoice intact ----------
+async function returnedQty(saleItemId) {
+  const r = await db.get('SELECT COALESCE(SUM(qty),0) q FROM sale_return_items WHERE sale_item_id=?', saleItemId);
+  return Number(r.q || 0);
+}
+app.get('/api/returns', P('sales', 'reports'), h(async (req, res) => {
+  const w = [], p = [];
+  if (isDate(req.query.from)) { w.push('date(r.created_at)>=?'); p.push(req.query.from); }
+  if (isDate(req.query.to)) { w.push('date(r.created_at)<=?'); p.push(req.query.to); }
+  if (req.query.q) { w.push('(r.invoice_no LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)'); const q = '%' + String(req.query.q).slice(0, 40) + '%'; p.push(q, q, q); }
+  const rows = await db.all(`SELECT r.*, s.invoice_no sale_invoice, c.name customer_name, u.name user_name, (SELECT COUNT(*) FROM sale_return_items x WHERE x.return_id=r.id) lines
+    FROM sale_returns r LEFT JOIN sales s ON s.id=r.sale_id LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN users u ON u.id=r.user_id
+    ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY r.id DESC LIMIT 300`, ...p);
+  res.json(rows);
+}));
+app.get('/api/returns/:id', P('sales', 'reports'), h(async (req, res) => {
+  const r = await db.get('SELECT r.*, c.name customer_name, c.phone customer_phone, u.name user_name FROM sale_returns r LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN users u ON u.id=r.user_id WHERE r.id=?', id(req.params.id));
+  if (!r) throw new HttpError(404, 'غير موجود');
+  res.json({ ...r, items: await db.all('SELECT * FROM sale_return_items WHERE return_id=?', r.id), shop: await publicSettings() });
+}));
+// what can still come back from one invoice
+app.get('/api/sales/:id/returnable', P('sales'), h(async (req, res) => {
+  const s = await db.get('SELECT s.*, c.name customer_name, c.phone customer_phone FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?', id(req.params.id));
+  if (!s) throw new HttpError(404, 'الفاتورة غير موجودة');
+  const items = [];
+  for (const it of await db.all('SELECT * FROM sale_items WHERE sale_id=?', s.id)) {
+    const done = await returnedQty(it.id);
+    if (it.qty - done > 0) items.push({ ...it, returned: done, remaining: it.qty - done });
+  }
+  const prev = await db.all('SELECT id, invoice_no, total, created_at, reason FROM sale_returns WHERE sale_id=? ORDER BY id DESC', s.id);
+  res.json({ sale: s, items, previous: prev });
+}));
+app.post('/api/returns', P('sales_void'), h(async (req, res) => {
+  const b = req.body || {};
+  const s = await db.get('SELECT * FROM sales WHERE id=?', int(b.sale_id));
+  if (!s) throw bad('اختر فاتورة صحيحة');
+  if (s.status === 'void') throw bad('الفاتورة ملغاة بالكامل، لا يمكن إرجاع بنود منها');
+  const want = Array.isArray(b.items) ? b.items : [];
+  if (!want.length) throw bad('اختر بنداً واحداً على الأقل');
+  const lines = [];
+  for (const w of want) {
+    const it = await db.get('SELECT * FROM sale_items WHERE id=? AND sale_id=?', int(w.sale_item_id), s.id);
+    if (!it) throw bad('بند غير موجود في هذه الفاتورة');
+    const qty = Math.max(0, Math.min(int(w.qty, 0), it.qty - await returnedQty(it.id)));
+    if (qty > 0) lines.push({ it, qty });
+  }
+  if (!lines.length) throw bad('الكميات المطلوبة مرتجعة بالفعل');
+  const total = lines.reduce((a, l) => a + l.qty * l.it.price, 0);
+  let rid = 0, rno = '';
+  await db.tx(async () => {
+    const r = await db.run('INSERT INTO sale_returns(sale_id,invoice_no,customer_id,total,refund_method,reason,user_id) VALUES(?,?,?,?,?,?,?)',
+      s.id, s.invoice_no, s.customer_id, total, str(b.refund_method, 40) || 'cash', str(b.reason, 300), req.user.id);
+    rid = r.insertId; rno = 'RET-' + String(rid).padStart(6, '0');
+    await db.run('UPDATE sale_returns SET invoice_no=? WHERE id=?', rno, rid);
+    for (const l of lines) {
+      await db.run('INSERT INTO sale_return_items(return_id,sale_item_id,product_id,name,qty,price,imei) VALUES(?,?,?,?,?,?,?)', rid, l.it.id, l.it.product_id, l.it.name, l.qty, l.it.price, l.it.imei);
+      if (!l.it.product_id) continue;
+      if (l.it.imei) { await db.run("UPDATE devices SET status='in_stock', sale_id=NULL WHERE imei=?", l.it.imei); await recalcStock(l.it.product_id); }
+      else await db.run('UPDATE products SET stock=stock+? WHERE id=?', l.qty, l.it.product_id);
+      await move(l.it.product_id, 'in', l.qty, rno, 'مرتجع ' + s.invoice_no, req.user.id);
+    }
+    // full return closes the invoice
+    let full = true;
+    for (const it of await db.all('SELECT id, qty FROM sale_items WHERE sale_id=?', s.id)) if (await returnedQty(it.id) < it.qty) { full = false; break; }
+    if (full) await db.run("UPDATE sales SET status='returned' WHERE id=?", s.id);
+  });
+  await log(req, 'return', 'sales', s.id, { invoice: s.invoice_no, return_no: rno, total });
+  res.json({ id: rid, return_no: rno, total });
+}));
+
 async function allocate(table, col, pid, amount) {
   let left = amount;
   for (const r of await db.all(`SELECT id,total,paid FROM ${table} WHERE ${col}=? AND status='completed' AND total>paid ORDER BY id`, pid)) {

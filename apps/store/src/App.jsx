@@ -296,7 +296,7 @@ function Footer() {
   );
 }
 
-function Img({ src, alt }) { return src ? <img src={src} alt={alt || ''} loading="lazy" /> : <span className="ph"><Icon n="phone" size={44} /></span>; }
+function Img({ src, alt, eager }) { return src ? <img src={src} alt={alt || ''} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} /> : <span className="ph"><Icon n="phone" size={44} /></span>; }
 
 function ProductCard({ p }) {
   const { t } = useLang();
@@ -599,11 +599,11 @@ function Product() {
       <div className="container pd">
         <div className={"gal" + (p.real_photo ? " real" : "")} onMouseEnter={() => setReel(false)}>
           <div className="main">
-            {video && img === 'v' ? <video src={video} autoPlay muted loop playsInline className="pvid" /> : <Img src={cur} alt={pname(p)} />}
+            {video && img === 'v' ? <video src={video} autoPlay muted loop playsInline className="pvid" /> : <Img src={cur} alt={pname(p)} eager />}
           </div>
           <div className="thumbs">
             {video && <button className={'vthumb' + (img === 'v' ? ' on' : '')} onClick={() => setImg('v')} aria-label="video">▶</button>}
-            {imgs.map((s, k) => <img key={k} src={s} className={k === img ? 'on' : ''} onClick={() => setImg(k)} alt="" loading="lazy" />)}
+            {imgs.map((s, k) => <img key={k} src={s} className={k === img ? 'on' : ''} onClick={() => setImg(k)} alt="" loading={k === 0 ? 'eager' : 'lazy'} decoding="async" fetchPriority={k === 0 ? 'high' : 'low'} />)}
           </div>
           {colorList.length > 1 && <button className="btn ghost sm reel" onClick={() => setReel(r => !r)}>{reel ? '⏸ ' + t('pause') : '▶ ' + t('play_colors')}</button>}
         </div>

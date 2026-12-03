@@ -274,3 +274,83 @@ export function Messages() {
     ]} />
   </>;
 }
+
+/* ---------------- Returns (مرتجعات) ---------------- */
+export function Returns({ me }) {
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [rows] = useLoad(`/sales?q=${encodeURIComponent(q)}`);
+  const [pick, setPick] = useState(null);
+  const [qtys, setQtys] = useState({});
+  const [f, setF] = useState({ reason: '', refund_method: 'cash' });
+  const [settings] = useLoad('/settings');
+  const [list, reload] = useLoad('/returns');
+  const [done, setDone] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const can = me.perms.includes('*') || me.perms.includes('sales_void');
+  const open = async r => {
+    try { const d = await api(`/sales/${r.id}/returnable`); setPick(d); setQtys({}); setDone(null); }
+    catch (e) { toast(e.message, true); }
+  };
+  const total = pick ? pick.items.reduce((s, it) => s + (Number(qtys[it.id] || 0) * it.price), 0) : 0;
+  const submit = async () => {
+    const items = Object.entries(qtys).filter(([, v]) => Number(v) > 0).map(([k, v]) => ({ sale_item_id: Number(k), qty: Number(v) }));
+    if (!items.length) return toast('حدد الكميات المرتجعة', true);
+    setBusy(true);
+    try {
+      const r = await api('/returns', { method: 'POST', body: { sale_id: pick.sale.id, items, reason: f.reason, refund_method: f.refund_method } });
+      setDone({ ...r, sale: pick.sale, items: pick.items.filter(it => Number(qtys[it.id] || 0) > 0).map(it => ({ ...it, qty: Number(qtys[it.id]) })) });
+      setPick(null); setQtys({}); reload(); toast('تم تسجيل المرتجع ' + r.return_no);
+    } catch (e) { toast(e.message, true); } finally { setBusy(false); }
+  };
+  return <>
+    {!pick && <div className="tools"><input className="input" placeholder="رقم الفاتورة أو اسم العميل أو الهاتف" value={q} onChange={e => setQ(e.target.value)} /></div>}
+    {!pick && <Table rows={(rows || []).filter(r => r.status !== 'void')} empty="لا توجد فواتير مطابقة" cols={[
+      { h: 'الفاتورة', k: 'invoice_no' }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'العميل', r: r => r.customer_name || 'نقدي' },
+      { h: 'الإجمالي', num: true, r: r => money(r.total) },
+      { h: 'الحالة', r: r => r.status === 'returned' ? <span className="badge">مرتجعة بالكامل</span> : <span className="badge ok">مكتملة</span> },
+      { h: '', r: r => <button className="btn ghost sm" disabled={!can} onClick={() => open(r)}>إرجاع</button> }]} />}
+    {pick && <div className="card" style={{ padding: 14 }}>
+      <div className="row2" style={{ justifyContent: 'space-between' }}>
+        <h3 style={{ margin: 0 }}>مرتجع من الفاتورة {pick.sale.invoice_no} · {pick.sale.customer_name || 'عميل نقدي'}</h3>
+        <button className="btn ghost sm" onClick={() => { setPick(null); setQtys({}); }}>رجوع</button>
+      </div>
+      <Table rows={pick.items} cols={[
+        { h: 'المنتج', r: r => <>{r.name}{r.imei && <div className="muted" style={{ fontSize: '.72rem' }}><bdi>{r.imei}</bdi></div>}</> },
+        { h: 'السعر', num: true, r: r => money(r.price) },
+        { h: 'مباع', num: true, k: 'qty' },
+        { h: 'مرتجع سابقاً', num: true, k: 'returned' },
+        { h: 'المتاح', num: true, k: 'remaining' },
+        { h: 'كمية الإرجاع', r: r => <input className="input" style={{ width: 80 }} type="number" min="0" max={r.remaining} value={qtys[r.id] ?? ''} onChange={e => setQtys({ ...qtys, [r.id]: Math.max(0, Math.min(Number(e.target.value || 0), r.remaining)) })} /> },
+      ]} />
+      {pick.previous.length > 0 && <p className="muted">مرتجعات سابقة على هذه الفاتورة: {pick.previous.map(p => `${p.invoice_no} (${money(p.total)})`).join(' · ')}</p>}
+      <div className="fgrid">
+        <Field label="سبب الإرجاع"><input className="input" value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="مثال: عيب مصنع / العميل غيّر رأيه" /></Field>
+        <Field label="طريقة رد المبلغ"><select className="input" value={f.refund_method} onChange={e => setF({ ...f, refund_method: e.target.value })}>
+          <option value="cash">كاش</option>
+          {((settings && settings.payment_methods) || []).filter(m => m !== 'كاش').map(m => <option key={m} value={m}>{m}</option>)}
+          <option value="credit">رصيد للعميل</option>
+        </select></Field>
+      </div>
+      <div className="sum big"><span>إجمالي المرتجع</span><span>{money(total)}</span></div>
+      <button className="btn" disabled={busy || total <= 0} onClick={submit}>تسجيل المرتجع وإرجاع المخزون</button>
+    </div>}
+    {done && <div className="card" style={{ padding: 14 }}>
+      <h3 style={{ margin: 0 }}>تم تسجيل المرتجع {done.return_no}</h3>
+      <p className="muted">الفاتورة الأصلية {done.sale.invoice_no} · المبلغ {money(done.total)} · أُعيدت الكميات إلى المخزون{can ? '' : ''}.</p>
+      <div className="row2"><button className="btn ghost sm" onClick={() => window.print()}>طباعة إيصال المرتجع</button><button className="btn ghost sm" onClick={() => setDone(null)}>تم</button></div>
+      <div className="print-only">
+        <h2>Z.STORE</h2>
+        <p>إيصال مرتجع {done.return_no}</p>
+        <p>الفاتورة الأصلية: {done.sale.invoice_no} · العميل: {done.sale.customer_name || 'نقدي'}</p>
+        <table><tbody>{done.items.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.qty}</td><td>{money(i.price * i.qty)}</td></tr>)}</tbody></table>
+        <p>الإجمالي: {money(done.total)}</p>
+      </div>
+    </div>}
+    <h3>المرتجعات المسجلة</h3>
+    <Table rows={list} empty="لا توجد مرتجعات بعد" cols={[
+      { h: 'المرتجع', k: 'invoice_no' }, { h: 'الفاتورة', r: r => <bdi>{r.sale_invoice}</bdi> }, { h: 'التاريخ', r: r => dt(r.created_at) },
+      { h: 'العميل', r: r => r.customer_name || 'نقدي' }, { h: 'البنود', num: true, k: 'lines' }, { h: 'المبلغ', num: true, r: r => money(r.total) },
+      { h: 'السبب', r: r => r.reason || '—' }, { h: 'بواسطة', r: r => r.user_name || '—' }]} />
+  </>;
+}
