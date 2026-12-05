@@ -729,7 +729,7 @@ function Product() {
 function Cart() {
   const { settings, cart, money, pname, pcolor } = useShop();
   const { t, ar } = useLang();
-  const [f, setF] = useState({ name: '', phone: '', address: '', note: '', payment_method: '' });
+  const [f, setF] = useState({ name: '', phone: '', address: '', note: '', payment_method: '', delivery: 'home', branch: '' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [done, setDone] = useState(null);
@@ -737,7 +737,8 @@ function Cart() {
     e.preventDefault(); setBusy(true); setErr('');
     try {
       const o = await api('/orders', { method: 'POST', body: { ...f, items: cart.items.map(i => ({ product_id: i.id, qty: i.qty, color: i.color, storage: i.storage })) } });
-      setDone({ ...o, text: `${t('order_received')} ${o.code}\n${t('name')}: ${f.name}\n${t('phone')}: ${f.phone}\n` + o.items.map(i => `- ${i.name}${i.color ? ' ' + i.color : ''}${i.storage ? ' ' + i.storage : ''} × ${i.qty}`).join('\n') + `\n${t('total')}: ${money(o.total)}` });
+      const where = f.delivery === 'pickup' ? ((ar ? 'الاستلام: من الفرع ' : 'Pickup: ') + f.branch) : ((ar ? 'التوصيل إلى: ' : 'Delivery to: ') + f.address);
+      setDone({ ...o, text: `${t('order_received')} ${o.code}\n${t('name')}: ${f.name}\n${t('phone')}: ${f.phone}\n${where}\n` + o.items.map(i => `- ${i.name}${i.color ? ' ' + i.color : ''}${i.storage ? ' ' + i.storage : ''} × ${i.qty}`).join('\n') + `\n${t('total')}: ${money(o.total)}` });
       cart.clear();
     } catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
@@ -767,7 +768,19 @@ function Cart() {
         <h3 style={{ margin: 0 }}>{t('order_data')}</h3>
         <div><label>{t('name')}</label><input className="input" required maxLength={100} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
         <div><label>{t('phone')}</label><input className="input" required inputMode="tel" dir="ltr" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
-        <div><label>{t('address')}</label><input className="input" maxLength={300} value={f.address} onChange={e => setF({ ...f, address: e.target.value })} /></div>
+        <div><label>{ar ? 'طريقة الاستلام' : 'Delivery'}</label>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <label style={{ flex: 1, display: 'flex', gap: 8, alignItems: 'center', padding: '10px 12px', border: '1px solid ' + (f.delivery === 'home' ? 'var(--blue, #2563eb)' : '#e7e9ef'), borderRadius: 12, cursor: 'pointer' }}>
+              <input type="radio" name="delivery" checked={f.delivery === 'home'} onChange={() => setF({ ...f, delivery: 'home' })} /> {ar ? 'توصيل للعنوان' : 'Home delivery'}
+            </label>
+            <label style={{ flex: 1, display: 'flex', gap: 8, alignItems: 'center', padding: '10px 12px', border: '1px solid ' + (f.delivery === 'pickup' ? 'var(--blue, #2563eb)' : '#e7e9ef'), borderRadius: 12, cursor: 'pointer' }}>
+              <input type="radio" name="delivery" checked={f.delivery === 'pickup'} onChange={() => setF({ ...f, delivery: 'pickup' })} /> {ar ? 'استلام من الفرع' : 'Pickup from shop'}
+            </label>
+          </div>
+        </div>
+        {f.delivery === 'home'
+          ? <div><label>{t('address')}</label><input className="input" required maxLength={300} value={f.address} onChange={e => setF({ ...f, address: e.target.value })} placeholder={ar ? 'المدينة، الشارع، رقم المبنى' : 'City, street, building'} /></div>
+          : <div><label>{ar ? 'الفرع' : 'Branch'}</label><select className="input" required value={f.branch} onChange={e => setF({ ...f, branch: e.target.value })}><option value="">{ar ? 'اختر الفرع' : 'Choose a branch'}</option>{(settings.branches || []).map(b => <option key={b.id} value={b.name}>{b.name}{b.address ? ' — ' + b.address : ''}</option>)}</select></div>}
         <div><label>{t('payment')}</label><select className="input" value={f.payment_method} onChange={e => setF({ ...f, payment_method: e.target.value })}><option value="">{t('choose')}</option>{(settings.payment_methods || []).map(m => <option key={m} value={m}>{ar ? m : (STR_EN[m] || m)}</option>)}</select></div>
         <div><label>{t('notes')}</label><textarea className="input" rows={2} maxLength={500} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></div>
         {err && <div className="err">{err}</div>}
