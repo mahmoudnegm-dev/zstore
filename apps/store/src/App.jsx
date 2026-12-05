@@ -5,6 +5,13 @@ import { api, money as fmtMoney } from './api.js';
 import { LangProvider, useLang, usePageTitle, CAT_EN, SERIES_EN, COLOR_AR, NAME_EN, STR_EN, PAGES_EN } from './i18n.jsx';
 import { VIDEOS } from './videos.jsx';
 
+// --- perf: cache the boot payload and prefetch /home in parallel ---
+const BOOT_KEY = 'zs_boot_v1';
+const PREF = new Map();
+const apiP = (p) => { if (!PREF.has(p)) PREF.set(p, api(p)); return PREF.get(p); };
+function readBoot() { try { const raw = localStorage.getItem(BOOT_KEY); return raw ? JSON.parse(raw) : null; } catch (_) { return null; } }
+function writeBoot(s, c) { try { localStorage.setItem(BOOT_KEY, JSON.stringify({ s, c, t: Date.now() })); } catch (_) {} }
+
 const Ctx = createContext(null);
 const useShop = () => useContext(Ctx);
 
@@ -183,7 +190,14 @@ function Shop() {
   const [toast, setToast] = useState('');
   const [boot, setBoot] = useState('loading');
   const cart = useCart();
-  const load = useCallback(() => { setBoot('loading'); Promise.all([api('/settings'), api('/categories')]).then(([s, c]) => { setSettings(s); setCats(c); setBoot('ok'); }).catch(() => setBoot('error')); }, []);
+  const load = useCallback(() => {
+    const cached = readBoot();
+    if (cached && cached.s && cached.c) { setSettings(cached.s); setCats(cached.c); setBoot('ok'); } else { setBoot('loading'); }
+    apiP('/home');
+    Promise.all([api('/settings'), api('/categories')])
+      .then(([s, c]) => { setSettings(s); setCats(c); setBoot('ok'); writeBoot(s, c); })
+      .catch(() => setBoot(b => (b === 'ok' ? 'ok' : 'error')));
+  }, []);
   useEffect(load, [load]);
   const notify = useCallback(m => { setToast(m); setTimeout(() => setToast(''), 2200); }, []);
   const { pathname } = useLocation();
@@ -202,7 +216,7 @@ function Shop() {
     pname: p => (!ar && NAME_EN[p.name]) || p.name,
     pcat: c => (!ar && CAT_EN[c.slug]) || c.name,
     pcolor: c => (ar && COLOR_AR[c]) || c,
-    pdesc: p => (!ar && STR_EN[p.description]) || p.description,
+    pdesc: p => (!ar && (p.description_en || STR_EN[p.description])) || p.description,
     pseries: s => (!ar && SERIES_EN[s]) || s,
   }), [settings, cats, cart, notify, ar]);
   if (boot !== 'ok') return boot === 'loading' ? <div className="spinner" /> : <div className="retry"><p>{t('boot_error')}</p><button className="btn" onClick={load}>{t('retry')}</button></div>;
@@ -341,6 +355,7 @@ function Footer() {
       <div className="social">{wa && <a className="wa" href={wa} target="_blank" rel="noreferrer" aria-label="WhatsApp"><Icon n="whatsapp" size={18} /></a>}{fb && <a className="fb" href={fb} target="_blank" rel="noreferrer" aria-label="Facebook"><Icon n="facebook" size={18} /></a>}</div>
       <p className="copy">© {new Date().getFullYear()} Z.STORE. {t('rights')}</p>
       <p className="credit">{t('credit')}</p>
+      <p className="copy demo-note">{t('demo_note')}</p>
     </div></footer>
   );
 }
@@ -416,10 +431,34 @@ function Loader({ s, children, retry }) {
   return s === null ? <div className="spinner" /> : s === 'error' ? <div className="retry"><p>{t('load_error')}</p>{retry && <button className="btn" onClick={retry}>{t('retry')}</button>}</div> : children;
 }
 
+function Desc({ text }) {
+  const { t } = useLang();
+  const lines = String(text || '').split('\n');
+  return (
+    <div className="prose" style={{ width: '100%', textAlign: 'start' }}>
+      {lines.map((ln, i) => {
+        const m = /^(.*?)(https?:\/\/\S+)\s*$/.exec(ln);
+        if (m) {
+          const label = (m[1].split(/[:：]/)[0] || '').replace(/[—\-]+\s*$/, '').trim();
+          let host = '';
+          try { host = new URL(m[2]).hostname.replace(/^www\./, ''); } catch (_) { host = ''; }
+          return (
+            <div key={i} style={{ margin: '2px 0' }}>
+              <p style={{ margin: 0, textAlign: 'start', width: '100%' }} dir="auto">{label && <span>{label} </span>}<bdi style={{ whiteSpace: 'nowrap' }} dir="ltr">{host}</bdi></p>
+              <p style={{ margin: 0, textAlign: 'start', width: '100%' }} dir="auto"><a className="src-link" href={m[2]} target="_blank" rel="noreferrer noopener">{t('source_link')} ↗</a></p>
+            </div>
+          );
+        }
+        return ln ? <p key={i} style={{ margin: '2px 0', textAlign: 'start', width: '100%' }} dir="auto">{ln}</p> : null;
+      })}
+    </div>
+  );
+}
+
 function useFetch(path, deps = []) {
   const [d, setD] = useState(null);
   const [n, setN] = useState(0);
-  useEffect(() => { let off = false; setD(null); api(path).then(x => { if (!off) setD(x); }).catch(() => { if (!off) setD('error'); }); return () => { off = true; }; }, [path, n, ...deps]);
+  useEffect(() => { let off = false; setD(null); const usePref = n === 0 && PREF.has(path); const req = usePref ? PREF.get(path) : api(path); if (usePref) PREF.delete(path); req.then(x => { if (!off) setD(x); }).catch(() => { if (!off) setD('error'); }); return () => { off = true; }; }, [path, n, ...deps]);
   return [d, () => setN(x => x + 1)];
 }
 
@@ -649,7 +688,7 @@ function Category() {
 function Brands() {
   const { cats } = useShop();
   const { t, ar } = useLang();
-  const phoneBrands = cats.filter(c => !PHONE_EXCLUDE.includes(c.slug));
+  const phoneBrands = cats.filter(c => !PHONE_EXCLUDE.includes(c.slug) && (c.count || 0) > 0);
   return (
     <div className="container sx">
       <div className="series-head"><h2>{t('brands_title')}</h2></div>
@@ -715,7 +754,7 @@ function Product() {
   useEffect(() => { setP(null); setErr(''); setReel(false); api('/products/' + id).then(x => {
     setP(x);
     const withImg = (x.colors || []).filter(c => (x.color_images || {})[c]);
-    setColor(withImg[0] || ''); setStorage(x.storages[0] || ''); setImg(0);
+    setColor(withImg[0] || ''); setStorage((x.storages || [])[0] || ''); setImg(0);
   }).catch(e => setErr(e.message)); }, [id]);
   const cimgs = p?.color_images || {};
   // only colours we can actually show are selectable, so the picture always matches the chosen colour
@@ -729,6 +768,7 @@ function Product() {
   useEffect(() => { setImg(0); }, [color]);
   if (err) return <div className="container sx"><h2>{err}</h2><Link className="btn" to="/products">{t('browse')}</Link></div>;
   if (!p) return <div className="spinner" />;
+  if (!p.id) return <div className="container sx"><h2>{t('not_found')}</h2><Link className="btn" to="/products">{t('browse')}</Link></div>;
   const video = VIDEOS[p.name] ? `/videos/${VIDEOS[p.name]}.mp4` : null;
   const imgs = [...new Set([cimgs[color] || p.image, p.image, ...(p.gallery || []), ...Object.values(cimgs)])].filter(Boolean);
   const cur = img === 0 ? (cimgs[color] || p.image) : imgs[img];
@@ -754,7 +794,8 @@ function Product() {
           <h1 style={{ margin: '6px 0 12px' }} dir="auto">{pname(p)}</h1>
           <div className="price" style={{ fontSize: '1.8rem' }}>{money(p.price)}{off > 0 && <><s>{money(p.old_price)}</s> <span className="tag sale">-{off}%</span></>}</div>
           <p><span className={'badge ' + (p.in_stock ? 'ok' : 'bad')}>{p.in_stock ? (p.stock <= 3 ? t('only_left', { n: p.stock }) : t('in_stock')) : t('out_of_stock')}</span> {p.warranty_months > 0 && <span className="badge ok">{t('warranty_m', { n: p.warranty_months })}</span>} <span className="badge">{p.condition === 'new' ? t('cond_new') : p.condition === 'used' ? t('cond_used') : t('cond_refurbished')}</span></p>
-          {pdesc(p) && <p className="prose">{pdesc(p)}</p>}
+          {(p.tags || []).length > 0 && <div className="tagrow">{p.tags.map(tg => <span key={tg} className="badge">{tg}</span>)}</div>}
+          {pdesc(p) && <Desc text={pdesc(p)} />}
           {colorList.length > 0 && <><b>{t('color')}</b><div className="opt">{colorList.map(c => <button key={c} className={c === color ? 'on' : ''} onClick={() => setColor(c)} dir="auto">{pcolor(c)}</button>)}</div></>}
           {colorList.length === 0 && (p.colors || []).length > 0 && <p className="muted" style={{ fontSize: '.9rem' }}>{t('colors_available')}: {(p.colors || []).map(c => pcolor(c)).join(' · ')}</p>}
           {p.storages.length > 0 && <><b>{t('storage')}</b><div className="opt">{p.storages.map(c => <button key={c} className={c === storage ? 'on' : ''} onClick={() => setStorage(c)}>{c}</button>)}</div></>}
@@ -798,6 +839,7 @@ function Cart() {
       <div style={{ color: 'var(--mint)' }}><Icon n="check" size={56} /></div><h2 style={{ justifyContent: 'center' }}>{t('order_received')}</h2>
       <p>{t('order_no')}: <b className="mint"><bdi>{done.code}</bdi></b> · {t('total')} {money(done.total)}</p>
       <p className="muted">{t('order_confirm_note')}</p>
+      <p className="muted demo-note">{t('demo_note')}</p>
       {waLink(settings, done.text) && <a className="btn" href={waLink(settings, done.text)} target="_blank" rel="noreferrer">{t('send_wa')}</a>} <Link className="btn ghost" to="/">{t('continue_shopping')}</Link>
     </div>
   );
@@ -913,4 +955,3 @@ function Warranty() {
     </div>
   );
 }
-
