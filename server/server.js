@@ -51,6 +51,8 @@ app.use((req, res, next) => {
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   next();
 });
@@ -239,7 +241,7 @@ function prodPrepare(b, cur) {
   if (!cur && o.stock) o._initialStock = o.stock;
   return o;
 }
-const PCOLS = ['name', 'brand', 'category_id', 'description', 'specs', 'colors', 'storages', 'price', 'old_price', 'cost', 'stock', 'min_stock', 'warranty_months', 'condition', 'barcode', 'sku', 'image', 'gallery', 'track_imei', 'featured', 'is_new', 'active'];
+const PCOLS = ['name', 'brand', 'category_id', 'description', 'description_en', 'tags', 'specs', 'colors', 'storages', 'price', 'old_price', 'cost', 'stock', 'min_stock', 'warranty_months', 'condition', 'barcode', 'sku', 'image', 'gallery', 'track_imei', 'featured', 'is_new', 'active'];
 app.get('/api/products', P('products', 'products_view'), async (req, res) => {
   const w = [], p = [];
   if (req.query.q) { w.push('(p.name LIKE ? OR p.brand LIKE ? OR p.barcode=? OR p.sku=? OR p.id IN (SELECT product_id FROM devices WHERE imei=?))'); const q = String(req.query.q).slice(0, 60); p.push('%' + q + '%', '%' + q + '%', q, q, q); }
@@ -820,11 +822,14 @@ wrapRoutes(pub);
 pub.use((req, res, next) => { if (catalogRan) return next(); ensureCatalog().finally(() => next()); });
 const pubProduct = (p, full) => {
   const o = { id: p.id, name: p.name, brand: p.brand, category_id: p.category_id, category_name: p.category_name, price: p.price, old_price: p.old_price, image: p.image, condition: p.condition, warranty_months: p.warranty_months, is_new: p.is_new, featured: p.featured, in_stock: p.stock > 0, stock: Math.min(p.stock, 10) };
-  if (full) { o.description = p.description; o.colors = (p.colors || '').split(',').map(s => s.trim()).filter(Boolean); o.storages = (p.storages || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (full) { o.description = p.description; o.description_en = p.description_en || null; o.tags = (p.tags || '').split(',').map(s => s.trim()).filter(Boolean); o.colors = (p.colors || '').split(',').map(s => s.trim()).filter(Boolean); o.storages = (p.storages || '').split(',').map(s => s.trim()).filter(Boolean);
     // curated bilingual content (server/content.js) is the source of truth for specs, features and usage
+    const own = (() => { try { const a = JSON.parse(p.specs || '[]'); return Array.isArray(a) ? a.filter(x => x && x.k && String(x.v || '').trim()) : []; } catch (_) { return []; } })();
     const c = content(p.name);
-    if (c) { o.specs = c.specs.map(x => ({ k: x.k, v: x.v, k_ar: LABEL_AR[x.k] || x.k })); o.features = c.features; o.usage = c.usage; }
-    else { try { o.specs = JSON.parse(p.specs || '[]').map(x => ({ k: x.k, v: x.v, k_ar: x.k })); } catch (_) { o.specs = []; } o.features = null; o.usage = null; }
+    // the product's own specs (entered in the admin) win; the curated sheet only fills in when the product has none
+    if (own.length) { o.specs = own.map(x => ({ k: x.k, v: x.v, k_ar: x.k })); o.features = null; o.usage = null; }
+    else if (c) { o.specs = c.specs.map(x => ({ k: x.k, v: x.v, k_ar: LABEL_AR[x.k] || x.k })); o.features = c.features; o.usage = c.usage; }
+    else { o.specs = []; o.features = null; o.usage = null; }
     try { o.gallery = JSON.parse(p.gallery || '[]'); } catch (_) { o.gallery = []; } o.color_images = colorImages(p.name, p.image, o.colors);
     // admin per-color uploads are stored in the gallery column as "@c:<color>=<url>" entries and take precedence
     const adm = {}; o.gallery = o.gallery.filter(g => { const m = /^@c:([^=]+)=(.+)$/.exec(String(g)); if (m) { adm[m[1]] = m[2]; return false; } return true; });
@@ -954,8 +959,8 @@ pub.post('/warranty/check', h(async (req, res) => {
   });
 }));
 app.use('/api/public', (req, res, next) => {
-  if (req.method === 'GET' && /^\/(home|categories|settings|pages)/.test(req.path)) res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-  else if (req.method === 'GET' && req.path.startsWith('/products')) res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+  if (req.method === 'GET' && /^\/(home|categories|settings|pages)/.test(req.path)) res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=300');
+  else if (req.method === 'GET' && req.path.startsWith('/products')) res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=180, stale-while-revalidate=120');
   next();
 }, pub);
 
@@ -977,6 +982,9 @@ app.use((err, req, res, _next) => {
 // ---------- bootstrap ----------
 async function bootstrap() {
   await db.init();
+  // English product copy: additive column, safe to re-run
+  try { await db.run('ALTER TABLE products ADD COLUMN description_en TEXT NULL'); } catch (_) {}
+  try { await db.run('ALTER TABLE products ADD COLUMN tags VARCHAR(255) NULL'); } catch (_) {}
   if (await db.get("SELECT 1 FROM settings WHERE k='bootstrapped'")) { await auth.loadSecret(); return; } // fast path after the first run
   await auth.loadSecret();
   if (!(await db.get('SELECT 1 FROM users LIMIT 1'))) {
@@ -1001,4 +1009,3 @@ if (require.main === module) {
     app.listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`Z.STORE API running on http://localhost:${PORT}`));
   }).catch(e => { console.error('Startup failed:', e.message); process.exit(1); });
 }
-
