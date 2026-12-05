@@ -888,6 +888,9 @@ pub.post('/orders', limit(8, 3600e3), h(async (req, res) => {
   const b = req.body, name = str(b.name, 100), phone = str(b.phone, 30);
   if (!name || !/^[0-9+\s-]{8,20}$/.test(phone || '')) throw bad('الاسم ورقم هاتف صحيح مطلوبان');
   const items = Array.isArray(b.items) ? b.items.slice(0, 30) : []; if (!items.length) throw bad('السلة فارغة');
+  const pickup = b.delivery === 'pickup', branchName = str(b.branch, 80);
+  if (pickup) { if (!branchName) throw bad('اختر الفرع للاستلام'); }
+  else if (!str(b.address, 300)) throw bad('العنوان مطلوب للتوصيل');
   const out = await db.tx(async () => {
     const lines = []; for (const it of items) {
       const p = await db.get('SELECT * FROM products WHERE id=? AND active=1', int(it.product_id)); if (!p) throw bad('منتج غير متاح');
@@ -895,7 +898,9 @@ pub.post('/orders', limit(8, 3600e3), h(async (req, res) => {
       lines.push({ product_id: p.id, name: p.name, qty, price: p.price, color: str(it.color, 40), storage: str(it.storage, 40) });
     }
     const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
-    const r = await db.run('INSERT INTO orders(name,phone,address,note,items,total,payment_method) VALUES(?,?,?,?,?,?,?)', name, phone, str(b.address, 300), str(b.note, 500), JSON.stringify(lines), total, str(b.payment_method, 40));
+    const addr = pickup ? 'استلام من الفرع: ' + branchName : str(b.address, 300);
+    const note = (pickup ? '[استلام من الفرع] ' : '[توصيل للعنوان] ') + str(b.note, 500);
+    const r = await db.run('INSERT INTO orders(name,phone,address,note,items,total,payment_method) VALUES(?,?,?,?,?,?,?)', name, phone, addr, note, JSON.stringify(lines), total, str(b.payment_method, 40));
     const oid = r.insertId, code = 'ORD-' + String(oid).padStart(5, '0'); await db.run('UPDATE orders SET code=? WHERE id=?', code, oid);
     return { id: oid, code, total, items: lines };
   });
