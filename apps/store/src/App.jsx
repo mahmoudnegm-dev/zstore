@@ -239,6 +239,16 @@ function LangToggle() {
   return <button className="btn ghost sm lang-toggle" onClick={() => setLang(ar ? 'en' : 'ar')} aria-label="Switch language">{ar ? 'EN' : 'عربي'}</button>;
 }
 
+function ThemeToggle() {
+  const [theme, setTheme] = useState(() => {
+    try { const s = localStorage.getItem('zs_theme'); if (s === 'dark' || s === 'light') return s; } catch (e) {}
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  });
+  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('zs_theme', theme); } catch (e) {} }, [theme]);
+  const dark = theme === 'dark';
+  return <button className="btn ghost sm theme-toggle" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'الوضع الفاتح' : 'الوضع الليلي'} title={dark ? 'Light mode' : 'Dark mode'} aria-pressed={dark}>{dark ? '\u2600' : '\u263e'}</button>;
+}
+
 function useSeriesMenu(cats) {
   const [menus, setMenus] = useState({});
   useEffect(() => {
@@ -284,6 +294,7 @@ function Header() {
         </nav>
         <div className="hactions">
           <button className="btn ghost sm search-btn" onClick={() => setSOpen(o => !o)} aria-label={t('search')} aria-expanded={sOpen}><Icon n={sOpen ? 'x' : 'search'} size={18} /></button>
+          <ThemeToggle />
           <LangToggle />
           <Link to="/cart" className="btn ghost cart-btn" aria-label={t('cart')}><Icon n="cart" />{cart.count > 0 && <span className="count">{cart.count}</span>}</Link>
           {wa && <a className="btn sm ord-now" href={wa} target="_blank" rel="noreferrer">{t('order_now')}</a>}
@@ -300,7 +311,7 @@ function Header() {
           <Link to="/brands">{t('all_brands')}</Link>
         </details>
         <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/repair">{t('nav_repair')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink>
-        <div style={{ marginTop: 14 }}><LangToggle /></div>
+        <div style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center' }}><ThemeToggle /><LangToggle /></div>
       </div>
     </header>
   );
@@ -615,8 +626,8 @@ function Brands() {
       <p className="muted" style={{ marginBottom: 18 }}>{t('brands_sub')}</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 14 }}>
         {phoneBrands.map(c => (
-          <Link key={c.id} to={`/c/${c.slug}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '18px 14px', borderRadius: 16, background: '#fff', border: '1px solid #e7e9ef', textDecoration: 'none', boxShadow: '0 4px 14px rgba(16,24,40,.05)' }}>
-            <strong style={{ fontSize: 18, color: '#141b2d' }}>{BRAND_LABEL[c.slug] || c.name}</strong>
+          <Link key={c.id} to={`/c/${c.slug}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '18px 14px', borderRadius: 16, background: 'var(--card)', border: '1px solid var(--line)', textDecoration: 'none', boxShadow: '0 4px 14px rgba(16,24,40,.05)' }}>
+            <strong style={{ fontSize: 18, color: 'var(--text)' }}>{BRAND_LABEL[c.slug] || c.name}</strong>
             <span className="muted" style={{ fontSize: 13 }}>{ar ? `${c.count || 0} منتج` : `${c.count || 0} ${(c.count || 0) === 1 ? 'product' : 'products'}`}</span>
           </Link>
         ))}
