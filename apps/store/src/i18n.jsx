@@ -23,7 +23,7 @@ export function LangProvider({ children }) {
 export const DICT = {
   ar: {
     search: 'بحث', nav_home: 'الرئيسية', nav_offers: 'العروض', nav_repair: 'الصيانة', nav_warranty: 'الضمان', nav_contact: 'تواصل معنا',
-    nav_products: 'المنتجات', menu: 'القائمة', search_ph: 'ابحث عن منتج...', order_now: 'اطلب الآن', cart: 'السلة',
+    nav_products: 'المنتجات', nav_brands: 'البراندات', all_brands: 'كل البراندات', brands_title: 'تصفح حسب البراند', brands_sub: 'اختر البراند لعرض كل الموديلات المتاحة', menu: 'القائمة', search_ph: 'ابحث عن منتج...', order_now: 'اطلب الآن', cart: 'السلة',
     all_products: 'كل المنتجات', view_all: 'عرض كل المنتجات', offers: 'العروض', deals: 'أقوى التخفيضات', latest: 'وصل حديثاً',
     about_more: 'اكتشف المزيد', location_title: 'موقعنا في دلجمون', contact_title: 'تواصل معنا',
     shop_now: 'تسوق الآن', see_offer: 'شاهد العرض', out_of_stock: 'نفدت الكمية', in_stock: 'متوفر', only_left: 'متبقي {n} فقط',
@@ -64,7 +64,7 @@ export const DICT = {
   },
   en: {
     search: 'Search', nav_home: 'Home', nav_offers: 'Offers', nav_repair: 'Repair', nav_warranty: 'Warranty', nav_contact: 'Contact',
-    nav_products: 'Products', menu: 'Menu', search_ph: 'Search for a product...', order_now: 'Order Now', cart: 'Cart',
+    nav_products: 'Products', nav_brands: 'Brands', all_brands: 'All brands', brands_title: 'Browse by brand', brands_sub: 'Pick a brand to see every model in stock', menu: 'Menu', search_ph: 'Search for a product...', order_now: 'Order Now', cart: 'Cart',
     all_products: 'All Products', view_all: 'View all products', offers: 'Offers', deals: 'Top Deals', latest: 'Just Arrived',
     about_more: 'Learn more', location_title: 'Our location in Delgemoun', contact_title: 'Contact Us',
     shop_now: 'Shop Now', see_offer: 'See the offer', out_of_stock: 'Out of stock', in_stock: 'In stock', only_left: 'Only {n} left',
