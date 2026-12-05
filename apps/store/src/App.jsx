@@ -36,7 +36,46 @@ function useCart() {
 
 const waLink = (settings, text) => { const n = String(settings?.whatsapp || '').replace(/\D/g, ''); return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : null; };
 const BRAND_ORDER = ['iphone', 'samsung', 'xiaomi', 'accessories'];
-const BRAND_LABEL = { iphone: 'iPhone', samsung: 'Samsung', xiaomi: 'Xiaomi', accessories: 'Accessories', parts: 'Parts' };
+const BRAND_LABEL = { iphone: 'iPhone', samsung: 'Samsung', xiaomi: 'Xiaomi', accessories: 'Accessories', parts: 'Parts', realme: 'Realme', honor: 'HONOR', vivo: 'vivo', infinix: 'Infinix', tecno: 'TECNO', huawei: 'Huawei', oneplus: 'OnePlus', motorola: 'Motorola', nothing: 'Nothing', 'nokia-hmd': 'Nokia / HMD', itel: 'Itel', oppo: 'OPPO', other: 'Other' };
+const PHONE_EXCLUDE = ['accessories', 'parts'];
+const BRAND_HERO = {
+  ar: {
+    realme: { t: 'ريلمي', s: 'أحدث موديلات ريلمي بأسعار منافسة', tag: 'ريلمي في Z.STORE' },
+    honor: { t: 'هونر', s: 'أحدث أجهزة HONOR بضمان رسمي', tag: 'أجهزة HONOR الأصلية' },
+    vivo: { t: 'فيفو', s: 'تصوير احترافي وشحن سريع', tag: 'أحدث أجهزة vivo' },
+    infinix: { t: 'إنفينكس', s: 'بطارية ضخمة وأداء قوي بسعر مناسب', tag: 'أجهزة Infinix' },
+    tecno: { t: 'تكنو', s: 'تصميم أنيق وكاميرا قوية', tag: 'أجهزة TECNO' },
+    huawei: { t: 'هواوي', s: 'أجهزة HUAWEI بضمان رسمي', tag: 'أجهزة HUAWEI الأصلية' },
+    oneplus: { t: 'ون بلس', s: 'أداء فلاجشيب بسعر أقل', tag: 'أجهزة OnePlus' },
+    motorola: { t: 'موتورولا', s: 'بطارية طويلة وتصميم عملي', tag: 'أجهزة Motorola' },
+    nothing: { t: 'ناثينج', s: 'تصميم مميز وتجربة أندرويد نظيفة', tag: 'أجهزة Nothing' },
+    'nokia-hmd': { t: 'نوكيا / HMD', s: 'أجهزة نوكيا الأصلية ببطارية طويلة', tag: 'أجهزة Nokia و HMD' },
+    itel: { t: 'آيتل', s: 'أجهزة اقتصادية وعملية', tag: 'أجهزة itel' },
+    oppo: { t: 'أوبو', s: 'أحدث أجهزة OPPO بضمان رسمي', tag: 'أجهزة OPPO الأصلية' },
+    other: { t: 'أخرى', s: 'كل ما لم تجده في الأقسام الأخرى', tag: 'أقسام أخرى' },
+  },
+  en: {
+    realme: { t: 'Realme', s: 'The latest Realme models at competitive prices', tag: 'Realme at Z.STORE' },
+    honor: { t: 'HONOR', s: 'The latest HONOR devices with official warranty', tag: 'Genuine HONOR devices' },
+    vivo: { t: 'vivo', s: 'Pro-grade cameras and fast charging', tag: 'The latest vivo devices' },
+    infinix: { t: 'Infinix', s: 'Big battery and strong performance for less', tag: 'Infinix devices' },
+    tecno: { t: 'TECNO', s: 'Slim design and a strong camera', tag: 'TECNO devices' },
+    huawei: { t: 'Huawei', s: 'HUAWEI devices with official warranty', tag: 'Genuine HUAWEI devices' },
+    oneplus: { t: 'OnePlus', s: 'Flagship performance for less', tag: 'OnePlus devices' },
+    motorola: { t: 'Motorola', s: 'Long battery life and practical design', tag: 'Motorola devices' },
+    nothing: { t: 'Nothing', s: 'Distinct design and clean Android', tag: 'Nothing devices' },
+    'nokia-hmd': { t: 'Nokia / HMD', s: 'Genuine Nokia devices with long battery life', tag: 'Nokia and HMD devices' },
+    itel: { t: 'Itel', s: 'Practical phones at a low price', tag: 'Itel devices' },
+    oppo: { t: 'OPPO', s: 'The latest OPPO devices with official warranty', tag: 'Genuine OPPO devices' },
+    other: { t: 'Other', s: 'Everything else in the store', tag: 'More sections' },
+  },
+};
+const heroOf = (slug, cat, t, ar) => {
+  const d = BRAND_HERO[ar ? 'ar' : 'en'][slug] || {};
+  const kt = 'hero_' + slug + '_t', ks = 'hero_' + slug + '_s';
+  const tt = t(kt);
+  return { title: tt === kt ? (d.t || cat?.name || slug) : tt, sub: t(ks) === ks ? (d.s || '') : t(ks) };
+};
 
 function seriesOf(p, slug) {
   const n = p.name;
@@ -175,6 +214,7 @@ function Shop() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/c/:slug" element={<Category />} />
+          <Route path="/brands" element={<Brands />} />
           <Route path="/products" element={<Products />} />
           <Route path="/product/:id" element={<Product />} />
           <Route path="/cart" element={<Cart />} />
@@ -218,11 +258,10 @@ function Header() {
   const sRef = useRef(null);
   const nav = useNavigate();
   const { pathname } = useLocation();
-  const menus = useSeriesMenu(cats);
   useEffect(() => { setOpen(false); setSOpen(false); }, [pathname]);
   useEffect(() => { if (sOpen) sRef.current?.focus(); }, [sOpen]);
   useEffect(() => { if (!sOpen) return; const k = e => e.key === 'Escape' && setSOpen(false); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [sOpen]);
-  const brands = BRAND_ORDER.map(s => cats.find(c => c.slug === s)).filter(Boolean);
+  const phoneBrands = cats.filter(c => !PHONE_EXCLUDE.includes(c.slug));
   const wa = waLink(settings, t('wa_order_product'));
   return (
     <header className="site">
@@ -231,12 +270,13 @@ function Header() {
         <Logo />
         <nav className="main">
           <NavLink to="/" end>{t('nav_home')}</NavLink>
-          {brands.map(c => (
-            <div className="dd" key={c.id}>
-              <NavLink to={`/c/${c.slug}`}>{BRAND_LABEL[c.slug] || c.name} ▾</NavLink>
-              {(menus[c.slug] || []).length > 0 && <div className="menu">{menus[c.slug].map(s => <Link key={s.key} to={`/c/${c.slug}#${s.key}`}>{pseries(s.name)}</Link>)}</div>}
+          <div className="dd">
+            <NavLink to="/brands">{t('nav_brands')} ▾</NavLink>
+            <div className="menu mega">
+              {phoneBrands.map(c => <Link key={c.id} to={`/c/${c.slug}`}>{BRAND_LABEL[c.slug] || c.name}{c.count ? <span className="muted"> ({c.count})</span> : null}</Link>)}
+              <Link to="/brands"><b>{t('all_brands')}</b></Link>
             </div>
-          ))}
+          </div>
           <NavLink to="/offers">{t('nav_offers')}</NavLink>
           <NavLink to="/repair">{t('nav_repair')}</NavLink>
           <NavLink to="/warranty">{t('nav_warranty')}</NavLink>
@@ -255,12 +295,10 @@ function Header() {
       <div className={'mnav' + (open ? ' open' : '')}>
         <h3>{t('menu')}</h3>
         <NavLink to="/" end>{t('nav_home')}</NavLink>
-        {brands.map(c => (
-          <details key={c.id}><summary>{BRAND_LABEL[c.slug] || c.name} <Icon n="chevron" size={16} /></summary>
-            <Link to={`/c/${c.slug}`}>{t('all')} {BRAND_LABEL[c.slug]}</Link>
-            {(menus[c.slug] || []).map(s => <Link key={s.key} to={`/c/${c.slug}#${s.key}`}>{pseries(s.name)}</Link>)}
-          </details>
-        ))}
+        <details><summary>{t('nav_brands')} <Icon n="chevron" size={16} /></summary>
+          {phoneBrands.map(c => <Link key={c.id} to={`/c/${c.slug}`}>{BRAND_LABEL[c.slug] || c.name}</Link>)}
+          <Link to="/brands">{t('all_brands')}</Link>
+        </details>
         <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/repair">{t('nav_repair')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink>
         <div style={{ marginTop: 14 }}><LangToggle /></div>
       </div>
@@ -412,9 +450,10 @@ const BRAND_ART = {
   parts: { cls: 'a-acc', imgs: ['prot-1', 'case-clear', 'cable-blue'] },
 };
 function BrandHero({ slug, title, subtitle }) {
-  const { t } = useLang();
+  const { t, ar } = useLang();
   const art = BRAND_ART[slug] || BRAND_ART.accessories;
-  const tag = t('hero_' + slug + '_tag');
+  const tagKey = 'hero_' + slug + '_tag';
+  const tag = t(tagKey) === tagKey ? ((BRAND_HERO[ar ? 'ar' : 'en'][slug] || {}).tag || '') : t(tagKey);
   return (
     <section className={'bhero ' + art.cls}>
       <LazyVideo className="bvid" src={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}.mp4`} poster={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}-poster.jpg`} />
@@ -529,7 +568,7 @@ function ContactPage() {
 function Category() {
   const { slug } = useParams();
   const { cats, pseries } = useShop();
-  const { t } = useLang();
+  const { t, ar } = useLang();
   const cat = cats.find(c => c.slug === slug);
   const [d, retry] = useFetch('/products?limit=60&category=' + encodeURIComponent(slug));
   const loc = useLocation();
@@ -538,7 +577,7 @@ function Category() {
   if (!cat) return <div className="container sx"><h2>{t('cat_not_found')}</h2><Link className="btn" to="/products">{t('all_products')}</Link></div>;
   return (
     <>
-      <BrandHero slug={slug} title={t('hero_' + slug + '_t')} subtitle={t('hero_' + slug + '_s')} />
+      <BrandHero slug={slug} title={heroOf(slug, cat, t, ar).title} subtitle={heroOf(slug, cat, t, ar).sub} />
       {series.length > 1 && <div className="chips container">{series.map(s => <a key={s.key} href={`#${s.key}`} onClick={e => { e.preventDefault(); document.getElementById(s.key)?.scrollIntoView({ behavior: 'smooth' }); }}>{pseries(s.name)}</a>)}</div>}
       <Loader s={d} retry={retry}>{d && d !== 'error' && <>
         <div className="container">
@@ -553,6 +592,26 @@ function Category() {
         <div style={{ height: 40 }} />
       </>}</Loader>
     </>
+  );
+}
+
+function Brands() {
+  const { cats } = useShop();
+  const { t } = useLang();
+  const phoneBrands = cats.filter(c => !PHONE_EXCLUDE.includes(c.slug));
+  return (
+    <div className="container sx">
+      <div className="series-head"><h2>{t('brands_title')}</h2></div>
+      <p className="muted" style={{ marginBottom: 18 }}>{t('brands_sub')}</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 14 }}>
+        {phoneBrands.map(c => (
+          <Link key={c.id} to={`/c/${c.slug}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '18px 14px', borderRadius: 16, background: '#fff', border: '1px solid #e7e9ef', textDecoration: 'none', boxShadow: '0 4px 14px rgba(16,24,40,.05)' }}>
+            <strong style={{ fontSize: 18, color: '#141b2d' }}>{BRAND_LABEL[c.slug] || c.name}</strong>
+            <span className="muted" style={{ fontSize: 13 }}>{t('n_products', { n: c.count || 0 })}</span>
+          </Link>
+        ))}
+      </div>
+    </div>
   );
 }
 
