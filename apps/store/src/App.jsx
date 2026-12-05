@@ -597,7 +597,7 @@ function Category() {
 
 function Brands() {
   const { cats } = useShop();
-  const { t } = useLang();
+  const { t, ar } = useLang();
   const phoneBrands = cats.filter(c => !PHONE_EXCLUDE.includes(c.slug));
   return (
     <div className="container sx">
@@ -607,7 +607,7 @@ function Brands() {
         {phoneBrands.map(c => (
           <Link key={c.id} to={`/c/${c.slug}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '18px 14px', borderRadius: 16, background: '#fff', border: '1px solid #e7e9ef', textDecoration: 'none', boxShadow: '0 4px 14px rgba(16,24,40,.05)' }}>
             <strong style={{ fontSize: 18, color: '#141b2d' }}>{BRAND_LABEL[c.slug] || c.name}</strong>
-            <span className="muted" style={{ fontSize: 13 }}>{t('n_products', { n: c.count || 0 })}</span>
+            <span className="muted" style={{ fontSize: 13 }}>{ar ? `${c.count || 0} منتج` : `${c.count || 0} ${(c.count || 0) === 1 ? 'product' : 'products'}`}</span>
           </Link>
         ))}
       </div>
