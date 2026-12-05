@@ -1,0 +1,1004 @@
+'use strict';
+process.env.TZ = process.env.TZ || 'Africa/Cairo';
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const db = require('./db');
+const { colorImages } = require('./color-images');
+const { applyReal } = require('./real-photos');
+const { content, LABEL_AR } = require('./content');
+const auth = require('./auth');
+const { requirePerm: P, requireAuth } = auth;
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+const ROOT = path.join(__dirname, '..');
+
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const bad = m => new HttpError(400, m);
+const h = fn => (req, res, next) => { try { const r = fn(req, res, next); if (r && r.catch) r.catch(next); } catch (e) { next(e); } };
+const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+const int = (v, d = 0) => Math.trunc(num(v, d));
+const str = (v, max = 500) => v == null ? null : String(v).trim().slice(0, max);
+const id = v => { const n = int(v, 0); if (n <= 0) throw bad('معرّف غير صالح'); return n; };
+const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+const today = () => new Date().toLocaleDateString('sv-SE');
+const nowStr = () => new Date().toLocaleString('sv-SE');
+
+function norm(v) {
+  if (v === undefined) return null;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (v !== null && typeof v === 'object') return JSON.stringify(v);
+  return v;
+}
+async function log(req, action, entity, entityId, detail) {
+  try {
+    await db.run('INSERT INTO activity_logs(user_id,username,action,entity,entity_id,detail,ip) VALUES(?,?,?,?,?,?,?)',
+      req.user ? req.user.id : null, req.user ? req.user.username : null, action, entity || null, entityId == null ? null : String(entityId),
+      detail ? String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 1000) : null, req.ip || null);
+  } catch (_) {}
+}
+
+// ---------- security + parsing ----------
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src https://www.google.com https://maps.google.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  next();
+});
+app.use('/api/backups/upload', express.raw({ type: 'application/octet-stream', limit: '20mb' }));
+app.use(express.json({ limit: '10mb' }));
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.is('application/json') && !req.is('application/octet-stream') && req.headers['content-length'] !== '0' && req.headers['content-length'] !== undefined)
+    return res.status(415).json({ error: 'Content-Type غير مدعوم' });
+  next();
+});
+app.use(['/api', '/uploads'], (req, res, next) => ensureBoot().then(() => next(), next));
+app.use(auth.attach);
+app.use('/api/dashboard', (req, res, next) => { autoBackup(); next(); });
+
+// simple rate limiter for public writes
+// Express 4 does not catch rejected promises: wrap every route handler so errors reach the error middleware.
+function wrapRoutes(r) {
+  for (const m of ['get', 'post', 'put', 'delete']) {
+    const orig = r[m].bind(r);
+    r[m] = (p, ...hs) => orig(p, ...hs.map(f => (typeof f === 'function' && f.length <= 3) ? (req, res, next) => { try { const x = f(req, res, next); if (x && x.catch) x.catch(next); } catch (e) { next(e); } } : f));
+  }
+}
+wrapRoutes(app);
+const hits = new Map();
+const limit = (n, ms) => (req, res, next) => {
+  const k = req.path + '|' + req.ip, now = Date.now();
+  const a = (hits.get(k) || []).filter(t => now - t < ms);
+  if (a.length >= n) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
+  a.push(now); hits.set(k, a); next();
+};
+setInterval(() => { const now = Date.now(); for (const [k, a] of hits) if (!a.some(t => now - t < 3600e3)) hits.delete(k); }, 600e3).unref();
+
+// ---------- auth ----------
+app.post('/api/auth/login', limit(30, 15 * 60e3), h(async (req, res) => {
+  const username = str(req.body.username, 60) || '', password = String(req.body.password || '');
+  const key = (req.ip || '') + '|' + username.toLowerCase();
+  if (auth.tooMany(key)) throw new HttpError(429, 'تم إيقاف المحاولات مؤقتاً، حاول بعد 15 دقيقة');
+  const u = await db.get('SELECT * FROM users WHERE username=?', username);
+  if (!u || !u.active || !auth.verify(password, u.pass_hash)) { auth.fail(key); await log({ ip: req.ip }, 'login_failed', 'user', null, username); throw new HttpError(401, 'بيانات الدخول غير صحيحة'); }
+  auth.ok(key);
+  auth.issue(res, u, req.secure);
+  await log({ user: u, ip: req.ip }, 'login', 'user', u.id);
+  res.json(me(u));
+}));
+function me(u) { return { id: u.id, username: u.username, name: u.name, role: u.role, role_label: auth.ROLE_LABELS[u.role], perms: auth.PERMS[u.role] || [] }; }
+app.post('/api/auth/logout', h(async (req, res) => { await log(req, 'logout', 'user', req.user && req.user.id); auth.clear(res); res.json({ ok: true }); }));
+app.get('/api/auth/me', requireAuth, async (req, res) => res.json(me(req.user)));
+app.post('/api/auth/password', requireAuth, h(async (req, res) => {
+  const { current, next } = req.body;
+  const u = await db.get('SELECT * FROM users WHERE id=?', req.user.id);
+  if (!auth.verify(String(current || ''), u.pass_hash)) throw bad('كلمة المرور الحالية غير صحيحة');
+  if (String(next || '').length < 8) throw bad('كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف');
+  await db.run('UPDATE users SET pass_hash=? WHERE id=?', auth.hash(String(next)), u.id);
+  await log(req, 'change_password', 'user', u.id); res.json({ ok: true });
+}));
+
+// ---------- users ----------
+const ROLES = Object.keys(auth.PERMS);
+app.get('/api/users', P('users'), async (req, res) => res.json(await db.all('SELECT id,username,name,role,active,branch_id,created_at FROM users ORDER BY id')));
+app.post('/api/users', P('users'), h(async (req, res) => {
+  const b = req.body, username = str(b.username, 40), name = str(b.name, 80);
+  if (!/^[A-Za-z0-9_.-]{3,40}$/.test(username || '')) throw bad('اسم المستخدم 3-40 حرفاً إنجليزياً/أرقام');
+  if (!name) throw bad('الاسم مطلوب');
+  if (String(b.password || '').length < 8) throw bad('كلمة المرور 8 أحرف على الأقل');
+  if (!ROLES.includes(b.role)) throw bad('دور غير صالح');
+  if (await db.get('SELECT 1 FROM users WHERE username=?', username)) throw bad('اسم المستخدم مستخدم');
+  const r = await db.run('INSERT INTO users(username,name,pass_hash,role,branch_id) VALUES(?,?,?,?,?)', username, name, auth.hash(String(b.password)), b.role, b.branch_id ? int(b.branch_id) : null);
+  await log(req, 'create', 'user', r.insertId, { username, role: b.role }); res.json({ id: r.insertId });
+}));
+app.put('/api/users/:id', P('users'), h(async (req, res) => {
+  const uid = id(req.params.id), b = req.body, u = await db.get('SELECT * FROM users WHERE id=?', uid);
+  if (!u) throw new HttpError(404, 'غير موجود');
+  const role = b.role || u.role, active = b.active === undefined ? u.active : (b.active ? 1 : 0);
+  if (!ROLES.includes(role)) throw bad('دور غير صالح');
+  if ((role !== 'admin' || !active) && u.role === 'admin' && (await db.get("SELECT COUNT(*) c FROM users WHERE role='admin' AND active=1 AND id<>?", uid)).c === 0) throw bad('لا يمكن إزالة آخر مدير نظام');
+  if (uid === req.user.id && !active) throw bad('لا يمكنك إيقاف حسابك');
+  await db.run('UPDATE users SET name=?, role=?, active=?, branch_id=? WHERE id=?', str(b.name, 80) || u.name, role, active, b.branch_id ? int(b.branch_id) : null, uid);
+  if (b.password) { if (String(b.password).length < 8) throw bad('كلمة المرور 8 أحرف على الأقل'); await db.run('UPDATE users SET pass_hash=? WHERE id=?', auth.hash(String(b.password)), uid); }
+  await log(req, 'update', 'user', uid, { role, active, password_reset: !!b.password }); res.json({ ok: true });
+}));
+
+// ---------- upload (images are stored in MySQL so the API stays stateless / serverless-friendly) ----------
+app.post('/api/upload', requireAuth, async (req, res) => {
+  if (!['products', 'content'].some(p => auth.can(req.user.role, p))) throw new HttpError(403, 'ليس لديك صلاحية');
+  const m = /^data:(image\/(png|jpeg|webp|gif)|video\/(mp4|webm));base64,([A-Za-z0-9+/=]+)$/.exec(req.body.data || '');
+  if (!m) throw bad('ملف غير صالح (صورة png/jpg/webp/gif أو فيديو mp4/webm)');
+  const isVideo = !!m[3];
+  const buf = Buffer.from(m[4], 'base64');
+  if (buf.length > (isVideo ? 8 : 3) * 1024 * 1024) throw bad(isVideo ? 'الفيديو أكبر من 8MB، قم بضغطه' : 'الصورة أكبر من 3MB، قم بضغطها');
+  const ext = isVideo ? m[3] : (m[2] === 'jpeg' ? 'jpg' : m[2]);
+  const name = crypto.randomBytes(12).toString('hex') + '.' + ext;
+  await db.run('INSERT INTO images(name,mime,data) VALUES(?,?,?)', name, isVideo ? 'video/' + m[3] : 'image/' + m[2], buf);
+  await log(req, 'upload', 'image', name); res.json({ url: '/uploads/' + name });
+});
+app.get('/uploads/:name', async (req, res) => {
+  const r = await db.get('SELECT mime,data FROM images WHERE name=?', String(req.params.name).slice(0, 60));
+  if (!r) return res.status(404).end();
+  res.setHeader('Content-Type', r.mime); res.setHeader('Cache-Control', 'public, max-age=604800, immutable'); res.end(r.data);
+});
+
+// ---------- generic CRUD ----------
+function crud(name, table, perm, cols, opts = {}) {
+  const viewPerm = opts.viewPerm || perm;
+  const order = opts.order || 'id DESC';
+  app.get(`/api/${name}`, P(viewPerm, perm), h(async (req, res) => {
+    let sql = `SELECT * FROM ${table}`; const p = [], w = [];
+    if (req.query.q && opts.search) { w.push('(' + opts.search.map(c => `${c} LIKE ?`).join(' OR ') + ')'); opts.search.forEach(() => p.push('%' + String(req.query.q).slice(0, 60) + '%')); }
+    if (opts.filters) for (const f of opts.filters) if (req.query[f] !== undefined && req.query[f] !== '') { w.push(`${f}=?`); p.push(req.query[f]); }
+    if (w.length) sql += ' WHERE ' + w.join(' AND ');
+    sql += ` ORDER BY ${order} LIMIT ${Math.min(int(req.query.limit, 500), 2000)}`;
+    let rows = await db.all(sql, ...p);
+    if (opts.after) rows = await opts.after(rows, req);
+    res.json(rows);
+  }));
+  app.post(`/api/${name}`, P(perm), h(async (req, res) => {
+    const data = opts.prepare ? opts.prepare(req.body, null, req) : req.body;
+    const use = cols.filter(c => data[c] !== undefined);
+    if (opts.required) for (const c of opts.required) if (data[c] === undefined || data[c] === null || data[c] === '') throw bad(`الحقل مطلوب: ${(opts.labels || {})[c] || c}`);
+    const r = await db.run(`INSERT INTO ${table}(${use.map(c => '`' + c + '`').join(',')}) VALUES(${use.map(() => '?').join(',')})`, ...use.map(c => norm(data[c])));
+    await log(req, 'create', name, r.insertId, data.name || data.title || data.category || null); res.json({ id: r.insertId });
+  }));
+  app.put(`/api/${name}/:id`, P(perm), h(async (req, res) => {
+    const i = id(req.params.id), cur = await db.get(`SELECT * FROM ${table} WHERE id=?`, i);
+    if (!cur) throw new HttpError(404, 'غير موجود');
+    const data = opts.prepare ? opts.prepare(req.body, cur, req) : req.body;
+    const use = cols.filter(c => data[c] !== undefined);
+    if (!use.length) return res.json({ ok: true });
+    await db.run(`UPDATE ${table} SET ${use.map(c => '`' + c + '`=?').join(',')}${opts.touch ? ",updated_at=NOW()" : ''} WHERE id=?`, ...use.map(c => norm(data[c])), i);
+    await log(req, 'update', name, i, opts.logDiff ? opts.logDiff(cur, data) : (cur.name || cur.title || null)); res.json({ ok: true });
+  }));
+  app.delete(`/api/${name}/:id`, P(perm), h(async (req, res) => {
+    const i = id(req.params.id), cur = await db.get(`SELECT * FROM ${table} WHERE id=?`, i);
+    if (!cur) throw new HttpError(404, 'غير موجود');
+    try { await db.run(`DELETE FROM ${table} WHERE id=?`, i); }
+    catch (e) { if (/FOREIGN KEY/i.test(e.message)) throw new HttpError(409, 'لا يمكن الحذف لوجود بيانات مرتبطة، استخدم الإيقاف بدلاً من الحذف'); throw e; }
+    await log(req, 'delete', name, i, cur.name || cur.title || cur.category || null); res.json({ ok: true });
+  }));
+}
+
+const slugify = s => String(s || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || ('c' + Date.now());
+crud('categories', 'categories', 'products', ['name', 'slug', 'sort', 'active'], {
+  order: 'sort, id', viewPerm: 'products_view', required: ['name'],
+  prepare: (b, cur) => ({ name: str(b.name, 80), slug: b.slug ? slugify(b.slug) : (cur ? undefined : slugify(b.name)), sort: b.sort === undefined ? undefined : int(b.sort), active: b.active === undefined ? undefined : (b.active ? 1 : 0) }),
+});
+crud('customers', 'customers', 'customers', ['name', 'phone', 'address', 'notes'], {
+  search: ['name', 'phone'], required: ['name'], labels: { name: 'الاسم' },
+  prepare: b => ({ name: str(b.name, 100), phone: str(b.phone, 30), address: str(b.address, 200), notes: str(b.notes, 500) }),
+  after: async rows => { for (const r of rows) r.balance = (await db.get("SELECT COALESCE(SUM(total-paid),0) b FROM sales WHERE customer_id=? AND status='completed'", r.id)).b; return rows; },
+});
+crud('suppliers', 'suppliers', 'suppliers', ['name', 'phone', 'address', 'notes'], {
+  search: ['name', 'phone'], required: ['name'], labels: { name: 'الاسم' },
+  prepare: b => ({ name: str(b.name, 100), phone: str(b.phone, 30), address: str(b.address, 200), notes: str(b.notes, 500) }),
+  after: async rows => { for (const r of rows) r.balance = (await db.get("SELECT COALESCE(SUM(total-paid),0) b FROM purchases WHERE supplier_id=? AND status='completed'", r.id)).b; return rows; },
+});
+crud('expenses', 'expenses', 'expenses', ['category', 'amount', 'note', 'date', 'user_id'], {
+  order: 'date DESC, id DESC', search: ['category', 'note'], required: ['category', 'amount', 'date'], labels: { category: 'التصنيف', amount: 'المبلغ', date: 'التاريخ' },
+  prepare: (b, cur, req) => { const a = b.amount === undefined ? undefined : num(b.amount); if (a !== undefined && a <= 0) throw bad('المبلغ يجب أن يكون أكبر من صفر'); if (b.date !== undefined && !isDate(b.date)) throw bad('تاريخ غير صالح'); return { category: str(b.category, 60), amount: a, note: str(b.note, 300), date: b.date, user_id: cur ? undefined : req.user.id }; },
+});
+crud('banners', 'banners', 'content', ['kind', 'title', 'subtitle', 'image', 'link', 'button_text', 'sort', 'active'], {
+  order: 'kind, sort, id', viewPerm: 'content',
+  prepare: b => ({ kind: b.kind === undefined ? undefined : (['hero', 'offer', 'promo'].includes(b.kind) ? b.kind : 'hero'), title: str(b.title, 150), subtitle: str(b.subtitle, 300), image: str(b.image, 300), link: str(b.link, 300), button_text: str(b.button_text, 40), sort: b.sort === undefined ? undefined : int(b.sort), active: b.active === undefined ? undefined : (b.active ? 1 : 0) }),
+});
+crud('pages', 'pages', 'content', ['slug', 'title', 'content', 'active'], {
+  order: 'id', touch: true, required: ['title'],
+  prepare: (b, cur) => ({ slug: b.slug ? slugify(b.slug) : (cur ? undefined : slugify(b.title)), title: str(b.title, 150), content: b.content === undefined ? undefined : String(b.content).slice(0, 50000), active: b.active === undefined ? undefined : (b.active ? 1 : 0) }),
+});
+crud('branches', 'branches', 'settings', ['name', 'address', 'phone', 'map_url', 'hours', 'active'], {
+  order: 'id', required: ['name'],
+  prepare: b => ({ name: str(b.name, 100), address: str(b.address, 250), phone: str(b.phone, 30), map_url: str(b.map_url, 500), hours: str(b.hours, 150), active: b.active === undefined ? undefined : (b.active ? 1 : 0) }),
+});
+
+// ---------- products ----------
+function prodPrepare(b, cur) {
+  const o = {};
+  const t = (k, max) => { if (b[k] !== undefined) o[k] = str(b[k], max); };
+  t('name', 200); t('brand', 60); t('description', 4000); t('colors', 300); t('storages', 300); t('barcode', 60); t('sku', 60); t('image', 300);
+  const n = (k, f = num) => { if (b[k] !== undefined && b[k] !== null && b[k] !== '') { const v = f(b[k]); if (v < 0) throw bad('القيم يجب ألا تكون سالبة'); o[k] = v; } else if (b[k] === '' || b[k] === null) o[k] = k === 'old_price' ? null : 0; };
+  n('price'); n('old_price'); n('cost'); n('min_stock', int); n('warranty_months', int);
+  if (!cur && b.stock !== undefined) o.stock = Math.max(0, int(b.stock));
+  if (b.category_id !== undefined) o.category_id = b.category_id ? int(b.category_id) : null;
+  if (b.condition !== undefined) o.condition = ['new', 'used', 'refurbished'].includes(b.condition) ? b.condition : 'new';
+  for (const k of ['track_imei', 'featured', 'is_new', 'active']) if (b[k] !== undefined) o[k] = b[k] ? 1 : 0;
+  if (b.specs !== undefined) o.specs = JSON.stringify((Array.isArray(b.specs) ? b.specs : []).slice(0, 40).map(s => ({ k: str(s.k, 60), v: str(s.v, 200) })).filter(s => s.k));
+  if (b.gallery !== undefined) o.gallery = JSON.stringify((Array.isArray(b.gallery) ? b.gallery : []).slice(0, 10).map(x => str(x, 300)));
+  if (!cur && !o.name) throw bad('اسم المنتج مطلوب');
+  if (!cur && o.stock) o._initialStock = o.stock;
+  return o;
+}
+const PCOLS = ['name', 'brand', 'category_id', 'description', 'specs', 'colors', 'storages', 'price', 'old_price', 'cost', 'stock', 'min_stock', 'warranty_months', 'condition', 'barcode', 'sku', 'image', 'gallery', 'track_imei', 'featured', 'is_new', 'active'];
+app.get('/api/products', P('products', 'products_view'), async (req, res) => {
+  const w = [], p = [];
+  if (req.query.q) { w.push('(p.name LIKE ? OR p.brand LIKE ? OR p.barcode=? OR p.sku=? OR p.id IN (SELECT product_id FROM devices WHERE imei=?))'); const q = String(req.query.q).slice(0, 60); p.push('%' + q + '%', '%' + q + '%', q, q, q); }
+  if (req.query.category_id) { w.push('p.category_id=?'); p.push(int(req.query.category_id)); }
+  if (req.query.low) w.push('p.stock<=p.min_stock');
+  if (req.query.active !== undefined && req.query.active !== '') { w.push('p.active=?'); p.push(int(req.query.active)); }
+  const rows = await db.all(`SELECT p.*, c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY p.id DESC LIMIT 1000`, ...p);
+  const cost = auth.can(req.user.role, 'view_cost');
+  res.json(rows.map(r => { if (!cost) delete r.cost; return r; }));
+});
+app.get('/api/products/:id', P('products', 'products_view'), h(async (req, res) => {
+  const r = await db.get('SELECT * FROM products WHERE id=?', id(req.params.id)); if (!r) throw new HttpError(404, 'غير موجود');
+  if (!auth.can(req.user.role, 'view_cost')) delete r.cost; res.json(r);
+}));
+app.post('/api/products', P('products'), h(async (req, res) => {
+  const d = prodPrepare(req.body, null), init = d._initialStock || 0; delete d._initialStock;
+  if (d.track_imei) d.stock = 0;
+  const use = PCOLS.filter(c => d[c] !== undefined);
+  const out = await db.tx(async () => {
+    const r = await db.run(`INSERT INTO products(${use.map(c => '`' + c + '`').join(',')}) VALUES(${use.map(() => '?').join(',')})`, ...use.map(c => norm(d[c])));
+    const pid = r.insertId;
+    if (init && !d.track_imei) await db.run("INSERT INTO stock_moves(product_id,type,qty,ref,note,user_id) VALUES(?,?,?,?,?,?)", pid, 'in', init, 'opening', 'رصيد افتتاحي', req.user.id);
+    return pid;
+  });
+  await log(req, 'create', 'products', out, d.name); res.json({ id: out });
+}));
+app.put('/api/products/:id', P('products'), h(async (req, res) => {
+  const i = id(req.params.id), cur = await db.get('SELECT * FROM products WHERE id=?', i); if (!cur) throw new HttpError(404, 'غير موجود');
+  const d = prodPrepare(req.body, cur); delete d._initialStock;
+  if (cur.track_imei && d.track_imei === 0 && await db.get("SELECT 1 FROM devices WHERE product_id=? AND status='in_stock'", i)) throw bad('لا يمكن إلغاء تتبع IMEI لمنتج لديه أجهزة بالمخزون');
+  let stockDelta = 0;
+  if (!cur.track_imei && req.body.stock !== undefined && req.body.stock !== '' && Number(req.body.stock) !== cur.stock) { const want = Math.max(int(req.body.stock), 0); stockDelta = want - cur.stock; d.stock = want; }
+  const use = PCOLS.filter(c => d[c] !== undefined);
+  if (use.length) await db.run(`UPDATE products SET ${use.map(c => '`' + c + '`=?').join(',')},updated_at=NOW() WHERE id=?`, ...use.map(c => norm(d[c])), i);
+  if (stockDelta) await move(i, stockDelta > 0 ? 'in' : 'adjust', stockDelta, 'manual', 'تعديل من بطاقة المنتج', req.user.id);
+  const diff = {}; for (const k of ['price', 'cost', 'old_price', 'active']) if (d[k] !== undefined && d[k] !== cur[k]) diff[k] = [cur[k], d[k]];
+  await log(req, 'update', 'products', i, { name: cur.name, ...diff }); res.json({ ok: true });
+}));
+app.delete('/api/products/:id', P('products'), h(async (req, res) => {
+  const i = id(req.params.id), cur = await db.get('SELECT * FROM products WHERE id=?', i); if (!cur) throw new HttpError(404, 'غير موجود');
+  if (await db.get('SELECT 1 FROM sale_items WHERE product_id=? UNION SELECT 1 FROM purchase_items WHERE product_id=? UNION SELECT 1 FROM devices WHERE product_id=?', i, i, i))
+    throw new HttpError(409, 'المنتج له حركات مسجلة ولا يمكن حذفه. قم بإيقافه بدلاً من ذلك.');
+  await db.tx(async () => { await db.run('DELETE FROM stock_moves WHERE product_id=?', i); await db.run('DELETE FROM products WHERE id=?', i); });
+  await log(req, 'delete', 'products', i, cur.name); res.json({ ok: true });
+}));
+
+// ---------- inventory ----------
+async function recalcStock(pid) {
+  const p = await db.get('SELECT track_imei FROM products WHERE id=?', pid);
+  if (p && p.track_imei) await db.run("UPDATE products SET stock=(SELECT COUNT(*) FROM devices WHERE product_id=? AND status='in_stock') WHERE id=?", pid, pid);
+}
+async function move(pid, type, qty, ref, note, uid) { await db.run('INSERT INTO stock_moves(product_id,type,qty,ref,note,user_id) VALUES(?,?,?,?,?,?)', pid, type, qty, ref || null, note || null, uid || null); }
+app.get('/api/inventory', P('inventory', 'products_view', 'sales'), async (req, res) => {
+  const cost = auth.can(req.user.role, 'view_cost');
+  const rows = await db.all(`SELECT p.id,p.name,p.brand,p.stock,p.min_stock,p.price,p.cost,p.track_imei,p.barcode,p.active,c.name category_name,
+      COALESCE((SELECT SUM(i.qty) FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=p.id AND s.status='completed'),0) sold,
+      COALESCE((SELECT SUM(i.qty) FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=p.id AND s.status='completed' AND date(s.created_at)>=date_sub(curdate(), interval 30 day)),0) sold30
+    FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY (p.stock<=p.min_stock) DESC, p.name LIMIT 2000`);
+  res.json(rows.map(r => ({ ...r, low: r.stock <= r.min_stock ? 1 : 0, cost: cost ? r.cost : undefined })));
+});
+// set the stock level directly (absolute value) - writes the difference as a stock move
+app.post('/api/inventory/set', P('inventory'), h(async (req, res) => {
+  const pid = id(req.body.product_id), want = Math.max(int(req.body.stock), 0);
+  const p = await db.get('SELECT * FROM products WHERE id=?', pid);
+  if (!p) throw new HttpError(404, 'المنتج غير موجود');
+  if (p.track_imei) throw bad('هذا المنتج يُدار بالـ IMEI، أضف أو احذف الأجهزة من تبويب الأجهزة');
+  const delta = want - p.stock;
+  if (!delta) return res.json({ ok: true, stock: p.stock });
+  await db.tx(async () => { await db.run('UPDATE products SET stock=? WHERE id=?', want, pid); await move(pid, delta > 0 ? 'in' : 'adjust', delta, 'manual', str(req.body.note, 200) || 'تعديل رصيد', req.user.id); });
+  await log(req, 'stock_set', 'products', pid, { name: p.name, from: p.stock, to: want }); res.json({ ok: true, stock: want });
+}));
+app.post('/api/inventory/adjust', P('inventory'), h(async (req, res) => {
+  const pid = id(req.body.product_id), delta = int(req.body.qty), p = await db.get('SELECT * FROM products WHERE id=?', pid);
+  if (!p) throw new HttpError(404, 'المنتج غير موجود'); if (!delta) throw bad('الكمية صفر');
+  if (p.track_imei) throw bad('هذا المنتج يُدار بالـ IMEI، أضف أو احذف الأجهزة من تبويب الأجهزة');
+  if (p.stock + delta < 0) throw bad('الرصيد لا يكفي');
+  await db.tx(async () => { await db.run('UPDATE products SET stock=stock+? WHERE id=?', delta, pid); await move(pid, delta > 0 ? 'in' : 'adjust', delta, 'manual', str(req.body.note, 200) || 'تسوية يدوية', req.user.id); });
+  await log(req, 'stock_adjust', 'products', pid, { name: p.name, delta, note: req.body.note }); res.json({ ok: true });
+}));
+app.get('/api/inventory/moves', P('inventory', 'reports'), async (req, res) => {
+  const w = [], p = [];
+  if (req.query.product_id) { w.push('m.product_id=?'); p.push(int(req.query.product_id)); }
+  if (isDate(req.query.from)) { w.push('date(m.created_at)>=?'); p.push(req.query.from); }
+  if (isDate(req.query.to)) { w.push('date(m.created_at)<=?'); p.push(req.query.to); }
+  if (req.query.type) { w.push('m.type=?'); p.push(req.query.type); }
+  res.json(await db.all(`SELECT m.*, p.name product_name, u.name user_name FROM stock_moves m JOIN products p ON p.id=m.product_id LEFT JOIN users u ON u.id=m.user_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY m.id DESC LIMIT 500`, ...p));
+});
+app.get('/api/devices', P('inventory', 'sales', 'products_view'), async (req, res) => {
+  const w = [], p = [];
+  if (req.query.product_id) { w.push('d.product_id=?'); p.push(int(req.query.product_id)); }
+  if (req.query.status) { w.push('d.status=?'); p.push(req.query.status); }
+  if (req.query.q) { w.push('(d.imei LIKE ?)'); p.push('%' + String(req.query.q).slice(0, 30) + '%'); }
+  res.json(await db.all(`SELECT d.*, p.name product_name FROM devices d JOIN products p ON p.id=d.product_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY d.id DESC LIMIT 500`, ...p));
+});
+async function addDevices(pid, imeis, cost, color, storage, purchaseId, uid, ref) {
+  const list = [...new Set(imeis.map(x => String(x).trim()).filter(Boolean))];
+  if (list.length !== imeis.filter(x => String(x).trim()).length) throw bad('يوجد IMEI مكرر في القائمة');
+  for (const im of list) {
+    if (!/^[A-Za-z0-9]{8,20}$/.test(im)) throw bad('IMEI/Serial غير صالح: ' + im);
+    if (await db.get('SELECT 1 FROM devices WHERE imei=?', im)) throw bad('IMEI مسجل مسبقاً: ' + im);
+    await db.run('INSERT INTO devices(product_id,imei,color,storage,cost,purchase_id) VALUES(?,?,?,?,?,?)', pid, im, color || null, storage || null, cost, purchaseId || null);
+  }
+  if (list.length) { await move(pid, 'in', list.length, ref, null, uid); await recalcStock(pid); }
+  return list.length;
+}
+app.post('/api/devices', P('inventory'), h(async (req, res) => {
+  const pid = id(req.body.product_id), p = await db.get('SELECT * FROM products WHERE id=?', pid);
+  if (!p || !p.track_imei) throw bad('المنتج غير مفعّل لتتبع IMEI');
+  const imeis = Array.isArray(req.body.imeis) ? req.body.imeis : String(req.body.imeis || '').split(/[\s,;]+/);
+  const n = await db.tx(async () => await addDevices(pid, imeis, num(req.body.cost, p.cost), str(req.body.color, 40), str(req.body.storage, 40), null, req.user.id, 'manual'));
+  await log(req, 'add_devices', 'devices', pid, { product: p.name, count: n }); res.json({ added: n });
+}));
+app.delete('/api/devices/:id', P('inventory'), h(async (req, res) => {
+  const d = await db.get('SELECT * FROM devices WHERE id=?', id(req.params.id)); if (!d) throw new HttpError(404, 'غير موجود');
+  if (d.status !== 'in_stock') throw bad('لا يمكن حذف جهاز تم بيعه');
+  await db.tx(async () => { await db.run('DELETE FROM devices WHERE id=?', d.id); await move(d.product_id, 'adjust', -1, 'manual', 'حذف جهاز ' + d.imei, req.user.id); await recalcStock(d.product_id); });
+  await log(req, 'delete', 'devices', d.id, d.imei); res.json({ ok: true });
+}));
+
+// ---------- sales ----------
+async function createSale(b, user) {
+  const items = Array.isArray(b.items) ? b.items : [];
+  if (!items.length) throw bad('الفاتورة فارغة');
+  if (items.length > 100) throw bad('عدد البنود كبير');
+  return await db.tx(async () => {
+    const lines = []; const seenImei = new Set(); const need = new Map();
+    for (const it of items) {
+      const p = await db.get('SELECT * FROM products WHERE id=?', int(it.product_id));
+      if (!p) throw bad('منتج غير موجود'); if (!p.active) throw bad('المنتج موقوف: ' + p.name);
+      const qty = int(it.qty, 1); if (qty <= 0) throw bad('كمية غير صالحة');
+      const price = it.price === undefined || it.price === null || it.price === '' ? p.price : num(it.price, -1);
+      if (price < 0) throw bad('سعر غير صالح');
+      let cost = p.cost, imei = null;
+      if (p.track_imei) {
+        if (qty !== 1) throw bad('الأجهزة المتتبعة تُباع بند لكل جهاز: ' + p.name);
+        imei = str(it.imei, 30); if (!imei) throw bad('أدخل IMEI للجهاز: ' + p.name);
+        if (seenImei.has(imei)) throw bad('IMEI مكرر: ' + imei); seenImei.add(imei);
+        const d = await db.get('SELECT * FROM devices WHERE imei=?', imei);
+        if (!d || d.product_id !== p.id) throw bad('IMEI غير مسجل لهذا المنتج: ' + imei);
+        if (d.status !== 'in_stock') throw bad('الجهاز غير متاح بالمخزون: ' + imei);
+        cost = d.cost || p.cost;
+      } else {
+        need.set(p.id, (need.get(p.id) || 0) + qty);
+        if (p.stock < need.get(p.id)) throw bad(`الكمية غير كافية: ${p.name} (المتاح ${p.stock})`);
+      }
+      lines.push({ p, qty, price, cost, imei });
+    }
+    const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
+    const discount = Math.min(Math.max(num(b.discount), 0), subtotal);
+    const total = subtotal - discount;
+    let paid = b.paid === undefined || b.paid === null || b.paid === '' ? total : num(b.paid); paid = Math.min(Math.max(paid, 0), total);
+    const customer_id = b.customer_id ? int(b.customer_id) : null;
+    if (customer_id && !await db.get('SELECT 1 FROM customers WHERE id=?', customer_id)) throw bad('العميل غير موجود');
+    if (paid < total && !customer_id) throw bad('البيع بالأجل يتطلب اختيار عميل');
+    const cogs = lines.reduce((s, l) => s + l.cost * l.qty, 0);
+    const r = await db.run('INSERT INTO sales(customer_id,subtotal,discount,total,paid,cogs,method,note,order_id,branch_id,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      customer_id, subtotal, discount, total, paid, cogs, str(b.method, 40) || 'cash', str(b.note, 300), b.order_id ? int(b.order_id) : null, user.branch_id || null, user.id);
+    const sid = r.insertId, inv = 'INV-' + String(sid).padStart(6, '0');
+    await db.run('UPDATE sales SET invoice_no=? WHERE id=?', inv, sid);
+    for (const l of lines) {
+      await db.run('INSERT INTO sale_items(sale_id,product_id,name,qty,price,cost,imei,warranty_months) VALUES(?,?,?,?,?,?,?,?)', sid, l.p.id, l.p.name, l.qty, l.price, l.cost, l.imei, l.p.warranty_months || 0);
+      if (l.imei) { await db.run("UPDATE devices SET status='sold', sale_id=? WHERE imei=?", sid, l.imei); await recalcStock(l.p.id); }
+      else await db.run('UPDATE products SET stock=stock-? WHERE id=?', l.qty, l.p.id);
+      await move(l.p.id, 'out', -l.qty, inv, l.imei ? 'IMEI ' + l.imei : null, user.id);
+    }
+    if (b.order_id) await db.run("UPDATE orders SET status='completed' WHERE id=?", int(b.order_id));
+    return { id: sid, invoice_no: inv, total, paid };
+  });
+}
+app.post('/api/sales', P('sales'), h(async (req, res) => {
+  const r = await createSale(req.body, req.user);
+  await log(req, 'sale', 'sales', r.id, { invoice: r.invoice_no, total: r.total, paid: r.paid }); res.json(r);
+}));
+app.get('/api/sales', P('sales', 'reports'), async (req, res) => {
+  const w = [], p = [];
+  if (isDate(req.query.from)) { w.push('date(s.created_at)>=?'); p.push(req.query.from); }
+  if (isDate(req.query.to)) { w.push('date(s.created_at)<=?'); p.push(req.query.to); }
+  if (req.query.customer_id) { w.push('s.customer_id=?'); p.push(int(req.query.customer_id)); }
+  if (req.query.q) { w.push('(s.invoice_no LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)'); const q = '%' + String(req.query.q).slice(0, 40) + '%'; p.push(q, q, q); }
+  if (req.query.unpaid) w.push("s.total>s.paid AND s.status='completed'");
+  const rows = await db.all(`SELECT s.*, c.name customer_name, u.name user_name FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY s.id DESC LIMIT 500`, ...p);
+  const cost = auth.can(req.user.role, 'view_cost');
+  res.json(rows.map(r => { if (!cost) delete r.cogs; return r; }));
+});
+app.get('/api/sales/:id', P('sales', 'reports'), h(async (req, res) => {
+  const s = await db.get('SELECT s.*, c.name customer_name, c.phone customer_phone, u.name user_name FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id WHERE s.id=?', id(req.params.id));
+  if (!s) throw new HttpError(404, 'غير موجود');
+  const items = await db.all('SELECT * FROM sale_items WHERE sale_id=?', s.id);
+  const rets = await db.all('SELECT id, invoice_no, total, reason, created_at FROM sale_returns WHERE sale_id=? ORDER BY id', s.id);
+  const returnedQty = (await db.get('SELECT COALESCE(SUM(qty),0) q FROM sale_return_items WHERE return_id IN (SELECT id FROM sale_returns WHERE sale_id=?)', s.id)).q;
+  if (!auth.can(req.user.role, 'view_cost')) { delete s.cogs; items.forEach(i => delete i.cost); }
+  res.json({ ...s, items, returns: rets, returned_total: rets.reduce((a, r) => a + Number(r.total || 0), 0), returned_qty: Number(returnedQty || 0), shop: await publicSettings() });
+}));
+app.post('/api/sales/:id/void', P('sales_void'), h(async (req, res) => {
+  const s = await db.get('SELECT * FROM sales WHERE id=?', id(req.params.id)); if (!s) throw new HttpError(404, 'غير موجود');
+  if (s.status !== 'completed') throw bad('الفاتورة ملغاة مسبقاً');
+  await db.tx(async () => {
+    for (const it of await db.all('SELECT * FROM sale_items WHERE sale_id=?', s.id)) {
+      if (!it.product_id) continue;
+      if (it.imei) { await db.run("UPDATE devices SET status='in_stock', sale_id=NULL WHERE imei=?", it.imei); await recalcStock(it.product_id); }
+      else await db.run('UPDATE products SET stock=stock+? WHERE id=?', it.qty, it.product_id);
+      await move(it.product_id, 'in', it.qty, s.invoice_no, 'إلغاء فاتورة', req.user.id);
+    }
+    await db.run("UPDATE sales SET status='void', note=CONCAT(COALESCE(note,''),?) WHERE id=?", ' [ملغاة: ' + (str(req.body.reason, 120) || '-') + ']', s.id);
+  });
+  await log(req, 'void_sale', 'sales', s.id, { invoice: s.invoice_no, reason: req.body.reason }); res.json({ ok: true });
+}));
+// ---------- returns (مرتجعات) : partial or full, restocks, keeps the original invoice intact ----------
+async function returnedQty(saleItemId) {
+  const r = await db.get('SELECT COALESCE(SUM(qty),0) q FROM sale_return_items WHERE sale_item_id=?', saleItemId);
+  return Number(r.q || 0);
+}
+app.get('/api/returns', P('sales', 'reports'), h(async (req, res) => {
+  const w = [], p = [];
+  if (isDate(req.query.from)) { w.push('date(r.created_at)>=?'); p.push(req.query.from); }
+  if (isDate(req.query.to)) { w.push('date(r.created_at)<=?'); p.push(req.query.to); }
+  if (req.query.q) { w.push('(r.invoice_no LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)'); const q = '%' + String(req.query.q).slice(0, 40) + '%'; p.push(q, q, q); }
+  const rows = await db.all(`SELECT r.*, s.invoice_no sale_invoice, c.name customer_name, u.name user_name, (SELECT COUNT(*) FROM sale_return_items x WHERE x.return_id=r.id) line_count
+    FROM sale_returns r LEFT JOIN sales s ON s.id=r.sale_id LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN users u ON u.id=r.user_id
+    ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY r.id DESC LIMIT 300`, ...p);
+  res.json(rows);
+}));
+app.get('/api/returns/:id', P('sales', 'reports'), h(async (req, res) => {
+  const r = await db.get('SELECT r.*, c.name customer_name, c.phone customer_phone, u.name user_name FROM sale_returns r LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN users u ON u.id=r.user_id WHERE r.id=?', id(req.params.id));
+  if (!r) throw new HttpError(404, 'غير موجود');
+  res.json({ ...r, items: await db.all('SELECT * FROM sale_return_items WHERE return_id=?', r.id), shop: await publicSettings() });
+}));
+// what can still come back from one invoice
+app.get('/api/sales/:id/returnable', P('sales'), h(async (req, res) => {
+  const s = await db.get('SELECT s.*, c.name customer_name, c.phone customer_phone FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?', id(req.params.id));
+  if (!s) throw new HttpError(404, 'الفاتورة غير موجودة');
+  const items = [];
+  for (const it of await db.all('SELECT * FROM sale_items WHERE sale_id=?', s.id)) {
+    const done = await returnedQty(it.id);
+    if (it.qty - done > 0) items.push({ ...it, returned: done, remaining: it.qty - done });
+  }
+  const prev = await db.all('SELECT id, invoice_no, total, created_at, reason FROM sale_returns WHERE sale_id=? ORDER BY id DESC', s.id);
+  res.json({ sale: s, items, previous: prev });
+}));
+app.post('/api/returns', P('sales_void'), h(async (req, res) => {
+  const b = req.body || {};
+  const s = await db.get('SELECT * FROM sales WHERE id=?', int(b.sale_id));
+  if (!s) throw bad('اختر فاتورة صحيحة');
+  if (s.status === 'void') throw bad('الفاتورة ملغاة بالكامل، لا يمكن إرجاع بنود منها');
+  const want = Array.isArray(b.items) ? b.items : [];
+  if (!want.length) throw bad('اختر بنداً واحداً على الأقل');
+  const lines = [];
+  for (const w of want) {
+    const it = await db.get('SELECT * FROM sale_items WHERE id=? AND sale_id=?', int(w.sale_item_id), s.id);
+    if (!it) throw bad('بند غير موجود في هذه الفاتورة');
+    const remaining = it.qty - await returnedQty(it.id);
+    const qty = int(w.qty, 0);
+    if (qty > remaining) throw bad(`الكمية المطلوبة أكبر من المتاح في «${it.name}» (المتاح ${remaining})`);
+    if (qty > 0) lines.push({ it, qty });
+  }
+  if (!lines.length) throw bad('الكميات المطلوبة مرتجعة بالفعل');
+  const total = lines.reduce((a, l) => a + l.qty * l.it.price, 0);
+  let rid = 0, rno = '';
+  await db.tx(async () => {
+    const r = await db.run('INSERT INTO sale_returns(sale_id,invoice_no,customer_id,total,refund_method,reason,user_id) VALUES(?,?,?,?,?,?,?)',
+      s.id, s.invoice_no, s.customer_id, total, str(b.refund_method, 40) || 'cash', str(b.reason, 300), req.user.id);
+    rid = r.insertId; rno = 'RET-' + String(rid).padStart(6, '0');
+    await db.run('UPDATE sale_returns SET invoice_no=? WHERE id=?', rno, rid);
+    for (const l of lines) {
+      await db.run('INSERT INTO sale_return_items(return_id,sale_item_id,product_id,name,qty,price,imei) VALUES(?,?,?,?,?,?,?)', rid, l.it.id, l.it.product_id, l.it.name, l.qty, l.it.price, l.it.imei);
+      if (!l.it.product_id) continue;
+      if (l.it.imei) { await db.run("UPDATE devices SET status='in_stock', sale_id=NULL WHERE imei=?", l.it.imei); await recalcStock(l.it.product_id); }
+      else await db.run('UPDATE products SET stock=stock+? WHERE id=?', l.qty, l.it.product_id);
+      await move(l.it.product_id, 'in', l.qty, rno, 'مرتجع ' + s.invoice_no, req.user.id);
+    }
+    // full return closes the invoice
+    let full = true;
+    for (const it of await db.all('SELECT id, qty FROM sale_items WHERE sale_id=?', s.id)) if (await returnedQty(it.id) < it.qty) { full = false; break; }
+    if (full) await db.run("UPDATE sales SET status='returned' WHERE id=?", s.id);
+  });
+  await log(req, 'return', 'sales', s.id, { invoice: s.invoice_no, return_no: rno, total });
+  res.json({ id: rid, return_no: rno, total });
+}));
+
+async function allocate(table, col, pid, amount) {
+  let left = amount;
+  for (const r of await db.all(`SELECT id,total,paid FROM ${table} WHERE ${col}=? AND status='completed' AND total>paid ORDER BY id`, pid)) {
+    if (left <= 0) break; const pay = Math.min(left, r.total - r.paid);
+    await db.run(`UPDATE ${table} SET paid=paid+? WHERE id=?`, pay, r.id); left -= pay;
+  }
+  return amount - left;
+}
+app.post('/api/customers/:id/payment', P('customers', 'sales'), h(async (req, res) => {
+  const cid = id(req.params.id), amt = num(req.body.amount); if (amt <= 0) throw bad('المبلغ غير صالح');
+  if (!await db.get('SELECT 1 FROM customers WHERE id=?', cid)) throw new HttpError(404, 'غير موجود');
+  const applied = await db.tx(async () => { const a = await allocate('sales', 'customer_id', cid, amt); if (a <= 0) throw bad('لا توجد مديونية على العميل'); await db.run('INSERT INTO payments(party_type,party_id,amount,method,note,user_id) VALUES(?,?,?,?,?,?)', 'customer', cid, a, str(req.body.method, 40) || 'cash', str(req.body.note, 200), req.user.id); return a; });
+  await log(req, 'customer_payment', 'customers', cid, { amount: applied }); res.json({ applied });
+}));
+app.get('/api/customers/:id/history', P('customers', 'sales'), h(async (req, res) => {
+  const cid = id(req.params.id);
+  res.json({ sales: await db.all('SELECT id,invoice_no,total,paid,status,created_at FROM sales WHERE customer_id=? ORDER BY id DESC LIMIT 200', cid), payments: await db.all("SELECT * FROM payments WHERE party_type='customer' AND party_id=? ORDER BY id DESC LIMIT 200", cid), repairs: await db.all('SELECT id,code,device,status,price,created_at FROM repairs WHERE customer_id=? ORDER BY id DESC', cid) });
+}));
+
+// ---------- purchases ----------
+app.post('/api/purchases', P('purchases'), h(async (req, res) => {
+  const b = req.body, items = Array.isArray(b.items) ? b.items : [];
+  if (!items.length) throw bad('أضف بنوداً للفاتورة');
+  const out = await db.tx(async () => {
+    const sup = b.supplier_id ? int(b.supplier_id) : null;
+    if (sup && !await db.get('SELECT 1 FROM suppliers WHERE id=?', sup)) throw bad('المورد غير موجود');
+    const lines = []; for (const it of items) {
+      const p = await db.get('SELECT * FROM products WHERE id=?', int(it.product_id)); if (!p) throw bad('منتج غير موجود');
+      const qty = int(it.qty), cost = num(it.cost, -1); if (qty <= 0 || cost < 0) throw bad('كمية/تكلفة غير صالحة: ' + p.name);
+      const imeis = p.track_imei ? (Array.isArray(it.imeis) ? it.imeis : String(it.imeis || '').split(/[\s,;]+/)).filter(x => String(x).trim()) : [];
+      if (p.track_imei && imeis.length !== qty) throw bad(`عدد أرقام IMEI (${imeis.length}) لا يساوي الكمية (${qty}) للمنتج ${p.name}`);
+      lines.push({ p, qty, cost, imeis, color: str(it.color, 40), storage: str(it.storage, 40) });
+    }
+    const total = lines.reduce((s, l) => s + l.qty * l.cost, 0);
+    const paid = Math.min(Math.max(b.paid === undefined || b.paid === '' ? total : num(b.paid), 0), total);
+    if (paid < total && !sup) throw bad('الشراء الآجل يتطلب مورداً');
+    const r = await db.run('INSERT INTO purchases(supplier_id,total,paid,note,user_id) VALUES(?,?,?,?,?)', sup, total, paid, str(b.note, 300), req.user.id);
+    const pid = r.insertId, ref = 'PUR-' + String(pid).padStart(5, '0'); await db.run('UPDATE purchases SET ref_no=? WHERE id=?', ref, pid);
+    for (const l of lines) {
+      await db.run('INSERT INTO purchase_items(purchase_id,product_id,qty,cost) VALUES(?,?,?,?)', pid, l.p.id, l.qty, l.cost);
+      if (l.p.track_imei) await addDevices(l.p.id, l.imeis, l.cost, l.color, l.storage, pid, req.user.id, ref);
+      else { await db.run('UPDATE products SET stock=stock+? WHERE id=?', l.qty, l.p.id); await move(l.p.id, 'in', l.qty, ref, 'شراء', req.user.id); }
+      await db.run("UPDATE products SET cost=?, updated_at=NOW() WHERE id=?", l.cost, l.p.id);
+    }
+    return { id: pid, ref_no: ref, total, paid };
+  });
+  await log(req, 'purchase', 'purchases', out.id, { ref: out.ref_no, total: out.total }); res.json(out);
+}));
+app.get('/api/purchases', P('purchases', 'reports'), async (req, res) => res.json(await db.all("SELECT p.*, s.name supplier_name FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC LIMIT 300")));
+app.get('/api/purchases/:id', P('purchases', 'reports'), h(async (req, res) => {
+  const p = await db.get('SELECT p.*, s.name supplier_name FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?', id(req.params.id)); if (!p) throw new HttpError(404, 'غير موجود');
+  res.json({ ...p, items: await db.all('SELECT i.*, pr.name product_name FROM purchase_items i JOIN products pr ON pr.id=i.product_id WHERE purchase_id=?', p.id) });
+}));
+app.post('/api/suppliers/:id/payment', P('suppliers', 'purchases'), h(async (req, res) => {
+  const sid = id(req.params.id), amt = num(req.body.amount); if (amt <= 0) throw bad('المبلغ غير صالح');
+  const applied = await db.tx(async () => { const a = await allocate('purchases', 'supplier_id', sid, amt); if (a <= 0) throw bad('لا توجد مستحقات للمورد'); await db.run('INSERT INTO payments(party_type,party_id,amount,method,note,user_id) VALUES(?,?,?,?,?,?)', 'supplier', sid, a, str(req.body.method, 40) || 'cash', str(req.body.note, 200), req.user.id); return a; });
+  await log(req, 'supplier_payment', 'suppliers', sid, { amount: applied }); res.json({ applied });
+}));
+
+// ---------- repairs ----------
+const RSTATUS = ['received', 'diagnosing', 'waiting_parts', 'repairing', 'ready', 'delivered', 'cancelled'];
+async function repairFull(rid_) { const r = await db.get('SELECT * FROM repairs WHERE id=?', rid_); if (r) r.parts = await db.all('SELECT * FROM repair_parts WHERE repair_id=?', rid_); return r; }
+app.get('/api/repairs', P('repairs'), async (req, res) => {
+  const w = [], p = [];
+  if (req.query.status) { w.push('status=?'); p.push(req.query.status); }
+  if (req.query.q) { w.push('(code LIKE ? OR customer_name LIKE ? OR phone LIKE ? OR imei LIKE ? OR device LIKE ?)'); const q = '%' + String(req.query.q).slice(0, 40) + '%'; p.push(q, q, q, q, q); }
+  res.json(await db.all(`SELECT * FROM repairs ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY id DESC LIMIT 500`, ...p));
+});
+app.get('/api/repairs/:id', P('repairs'), h(async (req, res) => { const r = await repairFull(id(req.params.id)); if (!r) throw new HttpError(404, 'غير موجود'); res.json(r); }));
+app.post('/api/repairs', P('repairs'), h(async (req, res) => {
+  const b = req.body; if (!str(b.customer_name) || !str(b.device)) throw bad('اسم العميل والجهاز مطلوبان');
+  const cust = b.customer_id ? int(b.customer_id) : null;
+  const r = await db.run('INSERT INTO repairs(customer_id,customer_name,phone,device,imei,issue,price,technician,notes,user_id) VALUES(?,?,?,?,?,?,?,?,?,?)', cust, str(b.customer_name, 100), str(b.phone, 30), str(b.device, 100), str(b.imei, 30), str(b.issue, 500), Math.max(num(b.price), 0), str(b.technician, 80), str(b.notes, 500), req.user.id);
+  const i = r.insertId, code = 'REP-' + String(i).padStart(5, '0') + '-' + crypto.randomInt(100, 999);
+  await db.run('UPDATE repairs SET code=? WHERE id=?', code, i);
+  await log(req, 'create', 'repairs', i, { code, device: b.device }); res.json({ id: i, code });
+}));
+app.put('/api/repairs/:id', P('repairs'), h(async (req, res) => {
+  const i = id(req.params.id), cur = await db.get('SELECT * FROM repairs WHERE id=?', i); if (!cur) throw new HttpError(404, 'غير موجود');
+  const b = req.body, status = b.status || cur.status; if (!RSTATUS.includes(status)) throw bad('حالة غير صالحة');
+  const price = b.price === undefined ? cur.price : Math.max(num(b.price), 0), paid = b.paid === undefined ? cur.paid : Math.max(num(b.paid), 0);
+  if (paid > price) throw bad('المدفوع أكبر من سعر الصيانة');
+  await db.run("UPDATE repairs SET customer_name=?,phone=?,device=?,imei=?,issue=?,status=?,price=?,paid=?,technician=?,notes=?,warranty_days=?,updated_at=NOW(),delivered_at=CASE WHEN ?='delivered' AND delivered_at IS NULL THEN NOW() WHEN ?<>'delivered' THEN NULL ELSE delivered_at END WHERE id=?",
+    str(b.customer_name, 100) || cur.customer_name, b.phone === undefined ? cur.phone : str(b.phone, 30), str(b.device, 100) || cur.device, b.imei === undefined ? cur.imei : str(b.imei, 30), b.issue === undefined ? cur.issue : str(b.issue, 500), status, price, paid, b.technician === undefined ? cur.technician : str(b.technician, 80), b.notes === undefined ? cur.notes : str(b.notes, 500), b.warranty_days === undefined ? cur.warranty_days : int(b.warranty_days), status, status, i);
+  await log(req, 'update', 'repairs', i, { code: cur.code, status: status !== cur.status ? [cur.status, status] : undefined, price, paid }); res.json({ ok: true });
+}));
+app.post('/api/repairs/:id/parts', P('repairs'), h(async (req, res) => {
+  const i = id(req.params.id), rp = await db.get('SELECT * FROM repairs WHERE id=?', i); if (!rp) throw new HttpError(404, 'غير موجود');
+  const b = req.body, qty = Math.max(int(b.qty, 1), 1);
+  await db.tx(async () => {
+    let name = str(b.name, 100), cost = num(b.cost), pid = b.product_id ? int(b.product_id) : null;
+    if (pid) {
+      const p = await db.get('SELECT * FROM products WHERE id=?', pid); if (!p) throw bad('قطعة غير موجودة');
+      if (p.track_imei) throw bad('لا يمكن استخدام جهاز متتبع كقطعة غيار');
+      if (p.stock < qty) throw bad('رصيد القطعة غير كافٍ'); name = name || p.name; if (!b.cost) cost = p.cost;
+      await db.run('UPDATE products SET stock=stock-? WHERE id=?', qty, pid); await move(pid, 'out', -qty, rp.code, 'قطعة غيار صيانة', req.user.id);
+    }
+    if (!name) throw bad('اسم القطعة مطلوب');
+    await db.run('INSERT INTO repair_parts(repair_id,product_id,name,qty,cost) VALUES(?,?,?,?,?)', i, pid, name, qty, Math.max(cost, 0));
+    await db.run("UPDATE repairs SET parts_cost=(SELECT COALESCE(SUM(qty*cost),0) FROM repair_parts WHERE repair_id=?), updated_at=NOW() WHERE id=?", i, i);
+  });
+  await log(req, 'add_part', 'repairs', i, { name: b.name, qty }); res.json({ ok: true });
+}));
+app.delete('/api/repairs/:id/parts/:pid', P('repairs'), h(async (req, res) => {
+  const i = id(req.params.id), part = await db.get('SELECT * FROM repair_parts WHERE id=? AND repair_id=?', id(req.params.pid), i); if (!part) throw new HttpError(404, 'غير موجود');
+  await db.tx(async () => {
+    if (part.product_id) { await db.run('UPDATE products SET stock=stock+? WHERE id=?', part.qty, part.product_id); await move(part.product_id, 'in', part.qty, 'repair', 'إرجاع قطعة غيار', req.user.id); }
+    await db.run('DELETE FROM repair_parts WHERE id=?', part.id);
+    await db.run('UPDATE repairs SET parts_cost=(SELECT COALESCE(SUM(qty*cost),0) FROM repair_parts WHERE repair_id=?) WHERE id=?', i, i);
+  });
+  await log(req, 'remove_part', 'repairs', i, part.name); res.json({ ok: true });
+}));
+
+// ---------- orders ----------
+app.get('/api/orders', P('orders'), async (req, res) => {
+  const rows = req.query.status ? await db.all('SELECT * FROM orders WHERE status=? ORDER BY id DESC LIMIT 300', req.query.status) : await db.all('SELECT * FROM orders ORDER BY id DESC LIMIT 300');
+  res.json(rows.map(r => ({ ...r, items: JSON.parse(r.items) })));
+});
+app.put('/api/orders/:id', P('orders'), h(async (req, res) => {
+  const i = id(req.params.id); if (!['pending', 'confirmed', 'completed', 'cancelled'].includes(req.body.status)) throw bad('حالة غير صالحة');
+  if (!await db.get('SELECT 1 FROM orders WHERE id=?', i)) throw new HttpError(404, 'غير موجود');
+  await db.run('UPDATE orders SET status=? WHERE id=?', req.body.status, i); await log(req, 'order_status', 'orders', i, req.body.status); res.json({ ok: true });
+}));
+
+// ---------- messages ----------
+app.get('/api/messages', P('orders', 'content'), async (req, res) => res.json(await db.all('SELECT * FROM messages ORDER BY id DESC LIMIT 300')));
+app.put('/api/messages/:id', P('orders', 'content'), h(async (req, res) => { await db.run('UPDATE messages SET status=? WHERE id=?', req.body.status === 'new' ? 'new' : 'done', id(req.params.id)); res.json({ ok: true }); }));
+
+// ---------- reports ----------
+function range(q) {
+  const to = isDate(q.to) ? q.to : today();
+  const from = isDate(q.from) ? q.from : to.slice(0, 8) + '01';
+  return { from, to };
+}
+async function summary(from, to) {
+  const s = await db.get("SELECT COUNT(*) n, COALESCE(SUM(total),0) revenue, COALESCE(SUM(cogs),0) cogs, COALESCE(SUM(paid),0) collected, COALESCE(SUM(discount),0) discounts FROM sales WHERE status='completed' AND date(created_at) BETWEEN ? AND ?", from, to);
+  const r = await db.get("SELECT COUNT(*) n, COALESCE(SUM(price),0) revenue, COALESCE(SUM(parts_cost),0) cost FROM repairs WHERE status='delivered' AND date(delivered_at) BETWEEN ? AND ?", from, to);
+  const e = (await db.get('SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE date BETWEEN ? AND ?', from, to)).t;
+  const gross = s.revenue - s.cogs, repairProfit = r.revenue - r.cost;
+  return { from, to, sales_count: s.n, sales_revenue: s.revenue, sales_cogs: s.cogs, sales_profit: gross, discounts: s.discounts, collected: s.collected, repairs_count: r.n, repairs_revenue: r.revenue, repairs_profit: repairProfit, expenses: e, net_profit: gross + repairProfit - e, total_revenue: s.revenue + r.revenue };
+}
+app.get('/api/reports/summary', P('reports'), async (req, res) => { const { from, to } = range(req.query); res.json(await summary(from, to)); });
+app.get('/api/reports/series', P('reports'), async (req, res) => {
+  const { from, to } = range(req.query), fmt = req.query.group === 'month' ? '%Y-%m' : '%Y-%m-%d';
+  res.json(await db.all(`SELECT DATE_FORMAT(created_at,'${fmt}') period, COUNT(*) n, SUM(total) revenue, SUM(total-cogs) profit FROM sales WHERE status='completed' AND date(created_at) BETWEEN ? AND ? GROUP BY 1 ORDER BY 1`, from, to));
+});
+app.get('/api/reports/top-products', P('reports'), async (req, res) => {
+  const { from, to } = range(req.query);
+  res.json(await db.all("SELECT i.product_id, i.name, SUM(i.qty) qty, SUM(i.qty*i.price) revenue, SUM(i.qty*(i.price-i.cost)) profit FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.status='completed' AND date(s.created_at) BETWEEN ? AND ? GROUP BY i.product_id, i.name ORDER BY qty DESC LIMIT 20", from, to));
+});
+app.get('/api/reports/debts', P('reports'), async (req, res) => res.json({
+  customers: await db.all("SELECT c.id,c.name,c.phone, SUM(s.total-s.paid) balance FROM sales s JOIN customers c ON c.id=s.customer_id WHERE s.status='completed' GROUP BY c.id HAVING balance>0.001 ORDER BY balance DESC"),
+  suppliers: await db.all("SELECT c.id,c.name,c.phone, SUM(s.total-s.paid) balance FROM purchases s JOIN suppliers c ON c.id=s.supplier_id WHERE s.status='completed' GROUP BY c.id HAVING balance>0.001 ORDER BY balance DESC"),
+}));
+app.get('/api/reports/expenses', P('reports'), async (req, res) => { const { from, to } = range(req.query); res.json(await db.all('SELECT category, SUM(amount) total, COUNT(*) n FROM expenses WHERE date BETWEEN ? AND ? GROUP BY category ORDER BY total DESC', from, to)); });
+app.get('/api/dashboard', requireAuth, h(async (req, res) => {
+  const t = today(), m = t.slice(0, 8) + '01', can = p => auth.can(req.user.role, p);
+  const out = { today: await summary(t, t), month: await summary(m, t) };
+  if (!can('reports')) { out.today = { sales_count: out.today.sales_count, sales_revenue: out.today.sales_revenue }; delete out.month; }
+  out.low_stock = (await db.get('SELECT COUNT(*) c FROM products WHERE active=1 AND stock<=min_stock')).c;
+  out.low_items = await db.all('SELECT id,name,stock,min_stock FROM products WHERE active=1 AND stock<=min_stock ORDER BY stock LIMIT 8');
+  out.pending_orders = (await db.get("SELECT COUNT(*) c FROM orders WHERE status='pending'")).c;
+  out.open_repairs = (await db.get("SELECT COUNT(*) c FROM repairs WHERE status NOT IN ('delivered','cancelled')")).c;
+  out.new_messages = (await db.get("SELECT COUNT(*) c FROM messages WHERE status='new'")).c;
+  if (can('reports') || can('customers')) {
+    out.customer_debts = (await db.get("SELECT COALESCE(SUM(total-paid),0) t FROM sales WHERE status='completed'")).t;
+    out.supplier_dues = (await db.get("SELECT COALESCE(SUM(total-paid),0) t FROM purchases WHERE status='completed'")).t;
+    out.stock_value = can('view_cost') ? (await db.get('SELECT COALESCE(SUM(stock*cost),0) t FROM products')).t : null;
+  }
+  const d0 = new Date(); d0.setDate(d0.getDate() - 6);
+  out.week = await db.all("SELECT date(created_at) day, SUM(total) revenue, COUNT(*) n FROM sales WHERE status='completed' AND date(created_at)>=? GROUP BY 1 ORDER BY 1", d0.toLocaleDateString('sv-SE'));
+  out.recent_sales = await db.all("SELECT s.id,s.invoice_no,s.total,s.created_at,c.name customer_name FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.status='completed' ORDER BY s.id DESC LIMIT 6");
+  res.json(out);
+}));
+
+// ---------- warranty register (sold devices with IMEI + warranty months) ----------
+app.get('/api/warranty', P('reports', 'repairs', 'sales'), h(async (req, res) => {
+  const w = ["s.status='completed'", 'i.imei IS NOT NULL'], p = [];
+  if (req.query.q) { w.push('(i.imei LIKE ? OR i.name LIKE ? OR s.invoice_no LIKE ? OR c.name LIKE ?)'); const q = '%' + String(req.query.q).slice(0, 40) + '%'; p.push(q, q, q, q); }
+  if (isDate(req.query.from)) { w.push('date(s.created_at)>=?'); p.push(req.query.from); }
+  if (isDate(req.query.to)) { w.push('date(s.created_at)<=?'); p.push(req.query.to); }
+  const rows = await db.all(`SELECT i.id, i.name, i.imei, i.warranty_months, s.invoice_no, s.created_at sold_at, c.name customer_name, c.phone customer_phone,
+      DATE_ADD(s.created_at, INTERVAL i.warranty_months MONTH) ends_at
+    FROM sale_items i JOIN sales s ON s.id=i.sale_id LEFT JOIN customers c ON c.id=s.customer_id
+    WHERE ${w.join(' AND ')} ORDER BY s.created_at DESC LIMIT 500`, ...p);
+  const t = Date.now();
+  res.json(rows.map(r => { const end = new Date(String(r.ends_at).replace(' ', 'T')); const days = Math.ceil((end - t) / 864e5); return { ...r, ends_at: String(r.ends_at).slice(0, 10), days_left: days, active: days >= 0 ? 1 : 0 }; }));
+}));
+
+// ---------- analytics (visitors, pages, products) ----------
+app.get('/api/analytics', P('reports'), h(async (req, res) => {
+  const to = isDate(req.query.to) ? req.query.to : today();
+  const from = isDate(req.query.from) ? req.query.from : to.slice(0, 8) + '01';
+  const head = await db.get("SELECT COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ?", from, to);
+  const byDevice = await db.all("SELECT device, COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ? GROUP BY device", from, to);
+  const topPages = await db.all("SELECT path, COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ? GROUP BY path ORDER BY views DESC LIMIT 12", from, to);
+  const sections = await db.all(`SELECT CASE WHEN path LIKE '/c/%' THEN substring_index(path,'/',3) WHEN path LIKE '/product/%' THEN '/product' WHEN path LIKE '/products%' THEN '/products' ELSE path END section,
+      COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ? GROUP BY section ORDER BY views DESC LIMIT 10`, from, to);
+  const topProducts = await db.all(`SELECT p.id, p.name, COUNT(*) views, COUNT(DISTINCT v.session) visitors FROM page_views v JOIN products p ON p.id=v.product_id
+      WHERE v.product_id IS NOT NULL AND date(v.created_at) BETWEEN ? AND ? GROUP BY p.id, p.name ORDER BY views DESC LIMIT 10`, from, to);
+  const daily = await db.all("SELECT date(created_at) day, COUNT(*) views, COUNT(DISTINCT session) visitors FROM page_views WHERE date(created_at) BETWEEN ? AND ? GROUP BY 1 ORDER BY 1", from, to);
+  const best = await db.all(`SELECT i.product_id id, i.name, SUM(i.qty) qty, SUM(i.qty*i.price) revenue FROM sale_items i JOIN sales s ON s.id=i.sale_id
+      WHERE s.status='completed' AND date(s.created_at) BETWEEN ? AND ? GROUP BY i.product_id, i.name ORDER BY qty DESC LIMIT 10`, from, to);
+  const requested = new Map();
+  for (const o of await db.all("SELECT items FROM orders WHERE date(created_at) BETWEEN ? AND ? AND status<>'cancelled'", from, to)) {
+    let items = []; try { items = JSON.parse(o.items); } catch (_) {}
+    for (const it of items) { const k = it.product_id || it.name; const cur = requested.get(k) || { name: it.name, qty: 0, orders: 0 }; cur.qty += Number(it.qty) || 1; cur.orders += 1; requested.set(k, cur); }
+  }
+  const searches = await db.all("SELECT term, COUNT(*) n FROM search_terms WHERE date(created_at) BETWEEN ? AND ? GROUP BY term ORDER BY n DESC LIMIT 10", from, to);
+  res.json({ from, to, views: Number(head.views), visitors: Number(head.visitors), by_device: byDevice, top_pages: topPages, sections, top_products: topProducts, daily, best_sellers: best,
+    most_requested: [...requested.values()].sort((a, b) => b.qty - a.qty).slice(0, 10), searches });
+}));
+
+// ---------- admin notifications (new messages / new orders) ----------
+app.get('/api/notifications', requireAuth, async (req, res) => {
+  const canSee = auth.can(req.user.role, 'orders') || auth.can(req.user.role, 'content');
+  const messages = canSee ? await db.all("SELECT id,name,phone,kind,body,created_at FROM messages WHERE status='new' ORDER BY id DESC LIMIT 6") : [];
+  const orders = auth.can(req.user.role, 'orders') ? await db.all("SELECT id,code,name,phone,total,created_at FROM orders WHERE status='pending' ORDER BY id DESC LIMIT 6") : [];
+  const msgCount = canSee ? (await db.get("SELECT COUNT(*) n FROM messages WHERE status='new'")).n : 0;
+  const ordCount = auth.can(req.user.role, 'orders') ? (await db.get("SELECT COUNT(*) n FROM orders WHERE status='pending'")).n : 0;
+  res.json({ messages, orders, counts: { messages: Number(msgCount), orders: Number(ordCount) } });
+});
+
+// ---------- settings ----------
+const PUBLIC_KEYS = ['shop_name', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'facebook', 'instagram', 'tiktok', 'currency', 'warranty_policy', 'payment_methods', 'repair_info', 'footer_text', 'invoice_footer'];
+async function publicSettings() { const o = {}; for (const k of PUBLIC_KEYS) o[k] = await db.setting(k); try { o.payment_methods = JSON.parse(o.payment_methods || '[]'); } catch (_) { o.payment_methods = []; } return o; }
+app.get('/api/settings', requireAuth, async (req, res) => res.json(await publicSettings()));
+app.put('/api/settings', P('settings'), h(async (req, res) => {
+  await db.tx(async () => {
+    for (const k of PUBLIC_KEYS) if (req.body[k] !== undefined) await db.setSetting(k, k === 'payment_methods' ? JSON.stringify((Array.isArray(req.body[k]) ? req.body[k] : []).map(x => str(x, 40)).filter(Boolean).slice(0, 12)) : str(req.body[k], 3000));
+  });
+  await log(req, 'update', 'settings', null, Object.keys(req.body).join(',')); res.json({ ok: true });
+}));
+
+// ---------- logs ----------
+app.get('/api/logs', P('logs'), async (req, res) => {
+  const w = [], p = [];
+  if (req.query.q) { w.push('(username LIKE ? OR action LIKE ? OR entity LIKE ? OR detail LIKE ?)'); const q = '%' + String(req.query.q).slice(0, 40) + '%'; p.push(q, q, q, q); }
+  if (isDate(req.query.from)) { w.push('date(created_at)>=?'); p.push(req.query.from); }
+  if (isDate(req.query.to)) { w.push('date(created_at)<=?'); p.push(req.query.to); }
+  res.json(await db.all(`SELECT * FROM activity_logs ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY id DESC LIMIT ${Math.min(int(req.query.limit, 300), 1000)}`, ...p));
+});
+
+// ---------- backups (JSON snapshots stored in the database; downloadable / uploadable for off-site copies) ----------
+const BK = /^zstore-[A-Za-z0-9_-]+\.json\.gz$/;
+const zlib = require('zlib');
+async function bkRow(n) { if (!BK.test(n || '')) throw bad('اسم نسخة غير صالح'); const r = await db.get('SELECT * FROM backups WHERE name=?', n); if (!r) throw new HttpError(404, 'النسخة غير موجودة'); return r; }
+async function makeBackup(tag) {
+  const stamp = new Date().toLocaleString('sv-SE', { timeZone: db.TZ }).replace(' ', '_').replace(/:/g, '-');
+  const name = `zstore-${stamp}${tag ? '-' + tag : ''}.json.gz`;
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(await db.exportAll())));
+  await db.run('INSERT INTO backups(name,size,data) VALUES(?,?,?)', name, gz.length, gz); return name;
+}
+const listBackups = () => db.all('SELECT name,size,created_at FROM backups ORDER BY id DESC LIMIT 100');
+app.get('/api/backups', P('backup'), async (req, res) => res.json(await listBackups()));
+app.post('/api/backups', P('backup'), async (req, res) => { const n = await makeBackup(req.body.tag ? slugify(req.body.tag).slice(0, 20) : ''); await log(req, 'backup', 'backup', n); res.json({ name: n }); });
+app.get('/api/backups/:name/download', P('backup'), async (req, res) => { const r = await bkRow(req.params.name); await log(req, 'backup_download', 'backup', r.name); res.setHeader('Content-Type', 'application/gzip'); res.setHeader('Content-Disposition', `attachment; filename="${r.name}"`); res.end(r.data); });
+app.delete('/api/backups/:name', P('backup'), async (req, res) => { const r = await bkRow(req.params.name); await db.run('DELETE FROM backups WHERE id=?', r.id); await log(req, 'backup_delete', 'backup', r.name); res.json({ ok: true }); });
+function parseDump(buf) { try { return JSON.parse(zlib.gunzipSync(buf).toString()); } catch (_) { throw bad('ملف النسخة غير صالح'); } }
+app.post('/api/backups/:name/restore', P('backup'), async (req, res) => {
+  if (req.body.confirm !== true) throw bad('يلزم تأكيد الاستعادة');
+  const r = await bkRow(req.params.name), dump = parseDump(r.data);
+  if (dump.format !== 'zstore-backup') throw bad('ملف النسخة غير صالح');
+  const pre = await makeBackup('pre-restore');
+  const keep = await db.all('SELECT * FROM backups');
+  await db.importAll(dump);
+  for (const b of keep) await db.run('INSERT IGNORE INTO backups(name,size,data,created_at) VALUES(?,?,?,?)', b.name, b.size, b.data, b.created_at);
+  await log(req, 'restore', 'backup', r.name, { pre_restore: pre }); res.json({ ok: true, pre_restore: pre });
+});
+app.post('/api/backups/upload', P('backup'), async (req, res) => {
+  const buf = req.body; if (!Buffer.isBuffer(buf) || !buf.length) throw bad('ملف فارغ');
+  const dump = parseDump(buf); if (dump.format !== 'zstore-backup') throw bad('الملف ليس نسخة Z.STORE صالحة');
+  const name = `zstore-uploaded-${Date.now()}.json.gz`; await db.run('INSERT INTO backups(name,size,data) VALUES(?,?,?)', name, buf.length, buf);
+  await log(req, 'backup_upload', 'backup', name); res.json({ name });
+});
+// Lazy daily backup (serverless has no timers): runs after the first admin request of each day.
+let lastAuto = '';
+async function autoBackup() {
+  const t = today(); if (lastAuto === t) return; lastAuto = t;
+  try {
+    if (await db.get("SELECT 1 FROM backups WHERE name LIKE ?", `zstore-${t}%-auto.json.gz`)) return;
+    await makeBackup('auto');
+    for (const b of (await db.all("SELECT id FROM backups WHERE name LIKE '%-auto.json.gz' ORDER BY id DESC LIMIT 100 OFFSET 14"))) await db.run('DELETE FROM backups WHERE id=?', b.id);
+  } catch (e) { lastAuto = ''; console.error('auto backup failed', e.message); }
+}
+
+// Catalog seed and versioned migrations (idempotent, settings-keyed). Lazy, once per cold start.
+let catalogRan = false;
+let catalogRunning = null;
+async function ensureCatalog() {
+  if (catalogRan) return;
+  if (!catalogRunning) catalogRunning = require('./catalog').sync({ db, addDevices, move, recalcStock }).then(() => { catalogRan = true; }).catch(e => console.error('catalog sync failed', e.message)).finally(() => { catalogRunning = null; });
+  await catalogRunning;
+}
+
+// ---------- public API ----------
+const pub = express.Router();
+wrapRoutes(pub);
+pub.use((req, res, next) => { if (catalogRan) return next(); ensureCatalog().finally(() => next()); });
+const pubProduct = (p, full) => {
+  const o = { id: p.id, name: p.name, brand: p.brand, category_id: p.category_id, category_name: p.category_name, price: p.price, old_price: p.old_price, image: p.image, condition: p.condition, warranty_months: p.warranty_months, is_new: p.is_new, featured: p.featured, in_stock: p.stock > 0, stock: Math.min(p.stock, 10) };
+  if (full) { o.description = p.description; o.colors = (p.colors || '').split(',').map(s => s.trim()).filter(Boolean); o.storages = (p.storages || '').split(',').map(s => s.trim()).filter(Boolean);
+    // curated bilingual content (server/content.js) is the source of truth for specs, features and usage
+    const c = content(p.name);
+    if (c) { o.specs = c.specs.map(x => ({ k: x.k, v: x.v, k_ar: LABEL_AR[x.k] || x.k })); o.features = c.features; o.usage = c.usage; }
+    else { try { o.specs = JSON.parse(p.specs || '[]').map(x => ({ k: x.k, v: x.v, k_ar: x.k })); } catch (_) { o.specs = []; } o.features = null; o.usage = null; }
+    try { o.gallery = JSON.parse(p.gallery || '[]'); } catch (_) { o.gallery = []; } o.color_images = colorImages(p.name, p.image, o.colors);
+    // admin per-color uploads are stored in the gallery column as "@c:<color>=<url>" entries and take precedence
+    const adm = {}; o.gallery = o.gallery.filter(g => { const m = /^@c:([^=]+)=(.+)$/.exec(String(g)); if (m) { adm[m[1]] = m[2]; return false; } return true; });
+    applyReal(o); Object.assign(o.color_images, adm); return o; }
+  return applyReal(o);
+};
+pub.post('/track', limit(300, 3600e3), h(async (req, res) => {
+  const path = str(req.body.path, 180) || '/';
+  const pid = req.body.product_id ? int(req.body.product_id) : null;
+  const sess = str(req.body.sid, 40);
+  await db.run('INSERT INTO page_views(path,product_id,session,lang,device) VALUES(?,?,?,?,?)', path, pid, sess, req.body.lang === 'en' ? 'en' : 'ar', req.body.device === 'mobile' ? 'mobile' : 'desktop');
+  res.json({ ok: true });
+}));
+pub.get('/settings', async (req, res) => res.json({ ...(await publicSettings()), branches: await db.all('SELECT id,name,address,phone,map_url,hours FROM branches WHERE active=1 ORDER BY id') }));
+pub.get('/categories', async (req, res) => res.json(await db.all('SELECT c.id,c.name,c.slug,(SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.active=1) count FROM categories c WHERE c.active=1 ORDER BY c.sort,c.id')));
+pub.get('/home', async (req, res) => {
+  const base = 'SELECT p.*, c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 ';
+  res.json({
+    hero: await db.all("SELECT * FROM banners WHERE kind='hero' AND active=1 ORDER BY sort,id"),
+    offers: await db.all("SELECT * FROM banners WHERE kind='offer' AND active=1 ORDER BY sort,id"),
+    promos: await db.all("SELECT * FROM banners WHERE kind='promo' AND active=1 ORDER BY sort,id"),
+    featured: (await db.all(base + 'AND p.featured=1 ORDER BY p.id DESC LIMIT 12')).map(p => pubProduct(p)),
+    newest: (await db.all(base + 'AND p.is_new=1 ORDER BY p.id DESC LIMIT 12')).map(p => pubProduct(p)),
+    deals: (await db.all(base + 'AND p.old_price>p.price ORDER BY (p.old_price-p.price)/p.old_price DESC LIMIT 12')).map(p => pubProduct(p)),
+  });
+});
+const AR_BRAND_ALIAS = { 'سامسونج': 'samsung', 'ايفون': 'apple', 'آيفون': 'apple', 'ابل': 'apple', 'أبل': 'apple', 'شاومي': 'xiaomi', 'ريدمي': 'xiaomi', 'هونر': 'honor', 'ريلمي': 'realme', 'اوبو': 'oppo', 'أوبو': 'oppo', 'فيفو': 'vivo', 'انفينكس': 'infinix', 'إنفينكس': 'infinix', 'تكنو': 'tecno', 'هواوي': 'huawei', 'ون بلس': 'oneplus', 'موتورولا': 'motorola', 'ناثينج': 'nothing', 'نوكيا': 'nokia', 'ايتل': 'itel', 'آيتل': 'itel', 'جراب': 'accessories', 'اكسسوار': 'accessories', 'شاحن': 'charger' };
+pub.get('/products', async (req, res) => {
+  const q = req.query, w = ['p.active=1'], p = [];
+  if (q.q) {
+    const raw = String(q.q).slice(0, 60).trim();
+    const like = '%' + raw.toLowerCase() + '%';
+    const alias = AR_BRAND_ALIAS[raw] || AR_BRAND_ALIAS[raw.toLowerCase()] || '';
+    w.push("(LOWER(p.name) LIKE ? OR LOWER(p.brand) LIKE ? OR LOWER(COALESCE(c.name,'')) LIKE ? OR (? <> '' AND LOWER(p.brand)=?))");
+    p.push(like, like, like, alias, alias.toLowerCase());
+    db.run('INSERT INTO search_terms(term) VALUES(?)', raw.slice(0, 120)).catch(() => {});
+  }
+  if (q.category) { w.push('(c.slug=? OR c.id=?)'); p.push(String(q.category), int(q.category, -1)); }
+  if (q.brand) { w.push('p.brand=?'); p.push(String(q.brand)); }
+  if (q.condition) { w.push('p.`condition`=?'); p.push(String(q.condition)); }
+  if (q.min) { w.push('p.price>=?'); p.push(num(q.min)); }
+  if (q.max) { w.push('p.price<=?'); p.push(num(q.max)); }
+  if (q.in_stock) w.push('p.stock>0');
+  if (q.offers) w.push('p.old_price>p.price');
+  const sort = { price_asc: 'p.price ASC', price_desc: 'p.price DESC', newest: 'p.id DESC', name: 'p.name' }[q.sort] || 'p.featured DESC, p.id DESC';
+  const lim = Math.min(int(q.limit, 24), 60), off = Math.max(int(q.offset, 0), 0);
+  const from = `FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${w.join(' AND ')}`;
+  const total = (await db.get(`SELECT COUNT(*) n ${from}`, ...p)).n;
+  const rows = await db.all(`SELECT p.*, c.name category_name ${from} ORDER BY ${sort} LIMIT ${lim} OFFSET ${off}`, ...p);
+  const brands = (await db.all("SELECT DISTINCT brand FROM products WHERE active=1 AND brand IS NOT NULL AND brand<>'' ORDER BY brand")).map(r => r.brand);
+  res.json({ total, items: rows.map(r => pubProduct(r)), brands });
+});
+pub.get('/products/:id', h(async (req, res) => {
+  const p = await db.get('SELECT p.*, c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.active=1', id(req.params.id)); if (!p) throw new HttpError(404, 'المنتج غير موجود');
+  const rel = (await db.all('SELECT p.*, c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND p.category_id <=> ? AND p.id<>? ORDER BY p.featured DESC, RAND() LIMIT 4', p.category_id, p.id)).map(r => pubProduct(r));
+  res.json({ ...pubProduct(p, true), related: rel });
+}));
+pub.get('/pages/:slug', h(async (req, res) => { const p = await db.get('SELECT slug,title,content FROM pages WHERE slug=? AND active=1', String(req.params.slug)); if (!p) throw new HttpError(404, 'الصفحة غير موجودة'); res.json(p); }));
+pub.get('/pages', async (req, res) => res.json(await db.all('SELECT slug,title FROM pages WHERE active=1 ORDER BY id')));
+pub.post('/orders', limit(8, 3600e3), h(async (req, res) => {
+  const b = req.body, name = str(b.name, 100), phone = str(b.phone, 30);
+  if (!name || !/^[0-9+\s-]{8,20}$/.test(phone || '')) throw bad('الاسم ورقم هاتف صحيح مطلوبان');
+  const items = Array.isArray(b.items) ? b.items.slice(0, 30) : []; if (!items.length) throw bad('السلة فارغة');
+  const pickup = b.delivery === 'pickup', branchName = str(b.branch, 80);
+  if (pickup) { if (!branchName) throw bad('اختر الفرع للاستلام'); }
+  else if (!str(b.address, 300)) throw bad('العنوان مطلوب للتوصيل');
+  const out = await db.tx(async () => {
+    const lines = []; for (const it of items) {
+      const p = await db.get('SELECT * FROM products WHERE id=? AND active=1', int(it.product_id)); if (!p) throw bad('منتج غير متاح');
+      const qty = Math.min(Math.max(int(it.qty, 1), 1), 20); if (p.stock < qty) throw bad(`الكمية المطلوبة غير متاحة: ${p.name}`);
+      lines.push({ product_id: p.id, name: p.name, qty, price: p.price, color: str(it.color, 40), storage: str(it.storage, 40) });
+    }
+    const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
+    const addr = pickup ? 'استلام من الفرع: ' + branchName : str(b.address, 300);
+    const note = (pickup ? '[استلام من الفرع] ' : '[توصيل للعنوان] ') + str(b.note, 500);
+    const r = await db.run('INSERT INTO orders(name,phone,address,note,items,total,payment_method) VALUES(?,?,?,?,?,?,?)', name, phone, addr, note, JSON.stringify(lines), total, str(b.payment_method, 40));
+    const oid = r.insertId, code = 'ORD-' + String(oid).padStart(5, '0'); await db.run('UPDATE orders SET code=? WHERE id=?', code, oid);
+    return { id: oid, code, total, items: lines };
+  });
+  res.json(out);
+}));
+pub.post('/contact', limit(6, 3600e3), h(async (req, res) => {
+  const name = str(req.body.name, 100), body = str(req.body.body, 2000), phone = str(req.body.phone, 30);
+  if (!name || !body) throw bad('الاسم والرسالة مطلوبان');
+  await db.run('INSERT INTO messages(kind,name,phone,body) VALUES(?,?,?,?)', ['contact', 'repair', 'warranty'].includes(req.body.kind) ? req.body.kind : 'contact', name, phone, body); res.json({ ok: true });
+}));
+pub.post('/repairs/track', limit(20, 3600e3), h(async (req, res) => {
+  const r = await db.get('SELECT code,device,status,price,paid,created_at,updated_at FROM repairs WHERE code=? AND phone=?', String(req.body.code || '').trim().toUpperCase(), String(req.body.phone || '').trim());
+  if (!r) throw new HttpError(404, 'لم يتم العثور على طلب بهذه البيانات'); res.json(r);
+}));
+// IMEI warranty lookup: per-IP throttle, minimal data out, every lookup notifies the shop.
+const WAR_HITS = new Map();
+function warAllow(ip) {
+  const now = Date.now(), win = 10 * 60e3;
+  const arr = (WAR_HITS.get(ip) || []).filter(t => now - t < win);
+  arr.push(now); WAR_HITS.set(ip, arr);
+  if (WAR_HITS.size > 3000) WAR_HITS.clear();
+  return arr.length <= 8;
+}
+pub.post('/warranty/check', h(async (req, res) => {
+  const im = String(req.body.imei || '').replace(/\D/g, '');
+  if (im.length < 14 || im.length > 17) throw bad('رقم IMEI غير صحيح (من 14 إلى 17 رقم)');
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'na';
+  if (!warAllow(ip)) throw new HttpError(429, 'محاولات كثيرة، جرّب تاني بعد شوية');
+  let row = await db.get("SELECT i.name, i.imei, i.price, i.warranty_months, s.created_at, s.invoice_no FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.imei=? AND s.status='completed' ORDER BY s.id DESC LIMIT 1", im);
+  if (!row) {
+    const d = await db.get("SELECT d.imei, p.name, p.price, p.warranty_months, pu.created_at FROM devices d JOIN products p ON p.id=d.product_id LEFT JOIN purchases pu ON pu.id=d.purchase_id WHERE d.imei=? LIMIT 1", im);
+    if (d) row = { name: d.name, imei: d.imei, price: d.price, warranty_months: d.warranty_months, created_at: d.created_at, invoice_no: null };
+  }
+  try {
+    await db.run("INSERT INTO messages(name,phone,kind,body,status,created_at) VALUES(?,?,?,?,'new',?)",
+      'استعلام ضمان', null, 'warranty', ('IMEI ' + im + (row ? ' — ' + row.name : ' — غير موجود في السجلات')).slice(0, 300), nowStr());
+  } catch (_) { /* notification is best-effort, never blocks the lookup */ }
+  if (!row || !row.created_at) throw new HttpError(404, 'الرقم ده مش مسجل عندنا، كلّمنا للتأكد');
+  const start = new Date(String(row.created_at).replace(' ', 'T'));
+  const months = Number(row.warranty_months || 0);
+  const end = new Date(start); end.setMonth(end.getMonth() + months);
+  const now = new Date();
+  const left = Math.max(0, Math.ceil((end - now) / (30.44 * 24 * 3600e3)));
+  res.json({
+    name: row.name, imei: im, sold_at: String(row.created_at).slice(0, 10),
+    warranty_months: months, ends_at: end.toLocaleDateString('sv-SE'),
+    months_remaining: left, active: end >= now,
+    price: row.price == null ? null : Number(row.price),
+    invoice: row.invoice_no ? String(row.invoice_no).slice(-4).padStart(6, '*') : null,
+    policy: await db.setting('warranty_policy')
+  });
+}));
+app.use('/api/public', (req, res, next) => {
+  if (req.method === 'GET' && /^\/(home|categories|settings|pages)/.test(req.path)) res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+  else if (req.method === 'GET' && req.path.startsWith('/products')) res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+  next();
+}, pub);
+
+app.use('/api', async (req, res) => res.status(404).json({ error: 'غير موجود' }));
+
+// ---------- static (local / single-process mode; on Vercel the React apps are served by their own projects) ----------
+const adminDist = path.join(ROOT, 'apps', 'admin', 'dist'), storeDist = path.join(ROOT, 'apps', 'store', 'dist');
+if (fs.existsSync(adminDist)) { app.use('/admin', express.static(adminDist)); app.get('/admin/*', (req, res) => res.sendFile(path.join(adminDist, 'index.html'))); }
+if (fs.existsSync(storeDist)) { app.use(express.static(storeDist)); app.get('*', (req, res) => res.sendFile(path.join(storeDist, 'index.html'))); }
+else app.get('/', (req, res) => res.json({ name: 'Z.STORE API', docs: '/api/public/settings' }));
+
+app.use((err, req, res, _next) => {
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'الحجم كبير جداً' });
+  if (err instanceof SyntaxError && err.status === 400) return res.status(400).json({ error: 'JSON غير صالح' });
+  console.error(err); res.status(500).json({ error: 'خطأ داخلي في الخادم' });
+});
+
+// ---------- bootstrap ----------
+async function bootstrap() {
+  await db.init();
+  if (await db.get("SELECT 1 FROM settings WHERE k='bootstrapped'")) { await auth.loadSecret(); return; } // fast path after the first run
+  await auth.loadSecret();
+  if (!(await db.get('SELECT 1 FROM users LIMIT 1'))) {
+    const pw = process.env.ZSTORE_ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
+    await db.run('INSERT INTO users(username,name,pass_hash,role) VALUES(?,?,?,?)', process.env.ZSTORE_ADMIN_USER || 'admin', 'مدير النظام', auth.hash(pw), 'admin');
+    console.log('\n==============================================\n First run: admin account created\n   username: ' + (process.env.ZSTORE_ADMIN_USER || 'admin') + '\n   password: ' + pw + '\n Change it after first login.\n==============================================\n');
+  }
+  const defaults = { shop_name: 'Z.STORE', tagline: 'متجر الموبايلات والإلكترونيات', phone: '', whatsapp: '', address: '', hours: 'يومياً 10 ص - 11 م', currency: 'ج.م', payment_methods: JSON.stringify(['كاش', 'فودافون كاش', 'إنستا باي', 'فيزا', 'تقسيط']), warranty_policy: 'ضمان على الأجهزة حسب المدة المحددة لكل منتج، ولا يشمل سوء الاستخدام.', repair_info: 'نستقبل أجهزتك للصيانة ونتابع الحالة معك خطوة بخطوة.', footer_text: '', invoice_footer: 'شكراً لتعاملكم معنا' };
+  for (const [k, v] of Object.entries(defaults)) await db.run('INSERT IGNORE INTO settings(k,v) VALUES(?,?)', k, v);
+  if (!(await db.get('SELECT 1 FROM categories LIMIT 1'))) { let i = 0; for (const [n, s] of [['iPhone', 'iphone'], ['Samsung', 'samsung'], ['Xiaomi', 'xiaomi'], ['إكسسوارات', 'accessories'], ['قطع غيار', 'parts']]) await db.run('INSERT INTO categories(name,slug,sort) VALUES(?,?,?)', n, s, i++); }
+  if (!(await db.get('SELECT 1 FROM pages LIMIT 1'))) {
+    await db.run('INSERT INTO pages(slug,title,content) VALUES(?,?,?)', 'warranty', 'سياسة الضمان', 'نقدم ضماناً على جميع الأجهزة حسب المدة المحددة في صفحة كل منتج.\nيبدأ الضمان من تاريخ الفاتورة ويمكن التحقق منه برقم IMEI.\nلا يشمل الضمان الكسر أو السوائل أو سوء الاستخدام.');
+    await db.run('INSERT INTO pages(slug,title,content) VALUES(?,?,?)', 'about', 'من نحن', 'Z.STORE متجر متخصص في الموبايلات والإلكترونيات والإكسسوارات والصيانة.');
+  }
+  await db.run("INSERT INTO settings(k,v) VALUES('bootstrapped','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
+}
+let booted; const ensureBoot = () => booted || (booted = bootstrap().catch(e => { booted = null; throw e; }));
+module.exports = app; module.exports.ensureBoot = ensureBoot;
+if (require.main === module) {
+  ensureBoot().then(() => {
+    const PORT = int(process.env.PORT, 3000);
+    app.listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`Z.STORE API running on http://localhost:${PORT}`));
+  }).catch(e => { console.error('Startup failed:', e.message); process.exit(1); });
+}
+
