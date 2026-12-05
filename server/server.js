@@ -851,10 +851,17 @@ pub.get('/home', async (req, res) => {
     deals: (await db.all(base + 'AND p.old_price>p.price ORDER BY (p.old_price-p.price)/p.old_price DESC LIMIT 12')).map(p => pubProduct(p)),
   });
 });
+const AR_BRAND_ALIAS = { 'سامسونج': 'samsung', 'ايفون': 'apple', 'آيفون': 'apple', 'ابل': 'apple', 'أبل': 'apple', 'شاومي': 'xiaomi', 'ريدمي': 'xiaomi', 'هونر': 'honor', 'ريلمي': 'realme', 'اوبو': 'oppo', 'أوبو': 'oppo', 'فيفو': 'vivo', 'انفينكس': 'infinix', 'إنفينكس': 'infinix', 'تكنو': 'tecno', 'هواوي': 'huawei', 'ون بلس': 'oneplus', 'موتورولا': 'motorola', 'ناثينج': 'nothing', 'نوكيا': 'nokia', 'ايتل': 'itel', 'آيتل': 'itel', 'جراب': 'accessories', 'اكسسوار': 'accessories', 'شاحن': 'charger' };
 pub.get('/products', async (req, res) => {
   const q = req.query, w = ['p.active=1'], p = [];
-  if (q.q) { w.push('(p.name LIKE ? OR p.brand LIKE ?)'); const s = '%' + String(q.q).slice(0, 60) + '%'; p.push(s, s);
-    db.run('INSERT INTO search_terms(term) VALUES(?)', String(q.q).slice(0, 120)).catch(() => {}); }
+  if (q.q) {
+    const raw = String(q.q).slice(0, 60).trim();
+    const like = '%' + raw.toLowerCase() + '%';
+    const alias = AR_BRAND_ALIAS[raw] || AR_BRAND_ALIAS[raw.toLowerCase()] || '';
+    w.push("(LOWER(p.name) LIKE ? OR LOWER(p.brand) LIKE ? OR LOWER(COALESCE(c.name,'')) LIKE ? OR (? <> '' AND LOWER(p.brand)=?))");
+    p.push(like, like, like, alias, alias.toLowerCase());
+    db.run('INSERT INTO search_terms(term) VALUES(?)', raw.slice(0, 120)).catch(() => {});
+  }
   if (q.category) { w.push('(c.slug=? OR c.id=?)'); p.push(String(q.category), int(q.category, -1)); }
   if (q.brand) { w.push('p.brand=?'); p.push(String(q.brand)); }
   if (q.condition) { w.push('p.`condition`=?'); p.push(String(q.condition)); }
