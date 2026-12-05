@@ -7,12 +7,24 @@ import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm, ImageInpu
 const CONDITIONS = [['new', 'جديد'], ['used', 'مستعمل'], ['refurbished', 'مجدد']];
 export function Products({ me }) {
   const [cats] = useLoad('/categories');
+  const [fc, setFc] = useState('');
+  const [low, setLow] = useState(false);
   const canEdit = me.perms.includes('*') || me.perms.includes('products');
   const cost = me.perms.includes('*') || me.perms.includes('view_cost');
   const [specsFor, setSpecs] = useState(null);
   const catOpts = [['', '— بدون —'], ...((cats || []).map(c => [c.id, c.name]))];
   return <>
     <CrudPage path="products" title="منتج" canEdit={canEdit} defaults={{ condition: 'new', active: 1, warranty_months: 12, min_stock: 2, specs: '' }}
+      transform={rows => (rows || []).filter(r => (!fc || String(r.category_id) === String(fc)) && (!low || Number(r.stock) <= Number(r.min_stock)))}
+      extraTools={<>
+        <select className="input" style={{ maxWidth: 220 }} value={fc} onChange={e => setFc(e.target.value)}>
+          <option value="">كل الأقسام</option>
+          {catOpts.slice(1).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '.9rem' }}>
+          <input type="checkbox" checked={low} onChange={e => setLow(e.target.checked)} /> نقص المخزون فقط
+        </label>
+      </>}
       toForm={r => { let sp = []; try { sp = JSON.parse(r.specs || '[]'); } catch (_) {} let g = []; try { g = JSON.parse(r.gallery || '[]'); } catch (_) {} const cimg = {}; g.forEach(x => { const m = /^@c:([^=]+)=(.+)$/.exec(String(x)); if (m) cimg[m[1]] = m[2]; }); return { ...r, cimg, gal: g.filter(x => !String(x).startsWith('@c:')), specs: sp.map(x => `${x.k}: ${x.v}`).join('\n') }; }}
       columns={[{ h: '', r: r => r.image ? <img className="thumb" src={r.image} alt="" /> : <Icon n="phone" /> }, { h: 'المنتج', r: r => <div><b>{r.name}</b><div className="muted" style={{ fontSize: '.78rem' }}>{r.brand} · {r.category_name}{r.barcode && <> · <bdi>{r.barcode}</bdi></>}</div></div> }, { h: 'السعر', num: true, r: r => money(r.price) }, ...(cost ? [{ h: 'التكلفة', num: true, r: r => money(r.cost) }] : []), { h: 'المخزون', num: true, r: r => <span className={'badge ' + (r.stock <= r.min_stock ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'IMEI', r: r => r.track_imei ? '✓' : '' }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهر</span> : <span className="badge">مخفي</span> }]}
       beforeSave={f => { const { gallery, category_name, created_at, updated_at, cimg, gal, ...rest } = f; const cols = String(f.colors || '').split(',').map(x => x.trim()); const ce = Object.entries(cimg || {}).filter(([k, v]) => v && cols.includes(k)).map(([k, v]) => `@c:${k}=${v}`); return { ...rest, gallery: [...(gal || []), ...ce], specs: safe(f.specs) }; }}
@@ -23,10 +35,12 @@ export function Products({ me }) {
         { k: 'condition', l: 'الحالة', t: 'select', opts: CONDITIONS }, { k: 'colors', l: 'الألوان (مفصولة بفاصلة)' }, { k: 'storages', l: 'السعات (مفصولة بفاصلة)' },
         { k: 'cimg', l: 'صور الألوان (صورة لكل لون، اكتب الألوان أولاً)', t: 'colorimgs', full: true }, { k: 'barcode', l: 'الباركود', ltr: true }, { k: 'sku', l: 'SKU', ltr: true }, { k: 'image', l: 'الصورة الرئيسية', t: 'image' },
         { k: 'description', l: 'الوصف', t: 'textarea', rows: 4 },
+        { k: 'description_en', l: 'الوصف بالإنجليزي (English description)', t: 'textarea', rows: 4, ltr: true },
+        { k: 'tags', l: 'الوسوم (مفصولة بفاصلة)', full: true },
         { k: 'specs', l: 'المواصفات (سطر لكل مواصفة بصيغة: الاسم: القيمة)', t: 'textarea', rows: 5, full: true },
         { k: 'track_imei', l: 'تتبع IMEI', t: 'check', text: 'جهاز بأرقام IMEI/Serial' }, { k: 'featured', l: 'مميز', t: 'check', text: 'يظهر في المميزة' }, { k: 'is_new', l: 'جديد', t: 'check', text: 'وصل حديثاً' }, { k: 'active', l: 'الحالة', t: 'check', text: 'ظاهر في الموقع' },
       ].map(f => f.k === 'specs' ? { ...f } : f)}
-      transform={rows => rows} />
+      />
     <p className="muted">ملاحظة: المواصفات تُدخل كسطور "الاسم: القيمة".</p>
   </>;
 }
@@ -89,7 +103,8 @@ export function POS({ me }) {
           <Field label="العميل" full><select className="input" value={f.customer_id} onChange={e => setF({ ...f, customer_id: e.target.value })}><option value="">عميل نقدي</option>{(customers || []).map(c => <option key={c.id} value={c.id}>{c.name} {c.phone}</option>)}</select></Field>
           <Field label="الخصم"><input className="input" type="number" min="0" value={f.discount} onChange={e => setF({ ...f, discount: e.target.value })} /></Field>
           <Field label="المدفوع (فارغ = كامل)"><input className="input" type="number" min="0" placeholder={String(total)} value={f.paid} onChange={e => setF({ ...f, paid: e.target.value })} /></Field>
-          <Field label="طريقة الدفع"><select className="input" value={f.method} onChange={e => setF({ ...f, method: e.target.value })}>{['cash', ...((settings && settings.payment_methods) || []).filter(m => m !== 'كاش')].map(m => <option key={m} value={m}>{m === 'cash' ? 'كاش' : m}</option>)}</select></Field>
+          <Field label="طريقة الدفع"><select className="input" value={f.method} onChange={e => setF({ ...f, method: e.target.value })}>{['cash', ...((settings && settings.payment_methods) || []).filter(m => m !== 'كاش')].map(m => <option key={m} value={m}>{m === 'cash' ? 'كاش' : m}</option>
+)}</select></Field>
         </div>
         <div><div className="sum"><span>المجموع</span><span>{money(sub)}</span></div><div className="sum"><span>الخصم</span><span>{money(f.discount)}</span></div><div className="sum big"><span>الإجمالي</span><span>{money(total)}</span></div>{paid < total && <div className="sum err"><span>المتبقي (آجل)</span><span>{money(total - paid)}</span></div>}</div>
         <button className="btn block" disabled={busy || !cart.length} onClick={submit}>إتمام البيع</button>
@@ -167,7 +182,8 @@ export function Inventory() {
     {adj && <Modal title={`تسوية مخزون: ${adj.name}`} onClose={() => setAdj(null)} footer={<button className="btn" onClick={save}>حفظ</button>}><div className="fgrid"><Field label="الكمية (+ وارد / - صادر)"><input className="input" type="number" value={adj.qty} onChange={e => setAdj({ ...adj, qty: e.target.value })} /></Field><Field label="السبب"><input className="input" value={adj.note} onChange={e => setAdj({ ...adj, note: e.target.value })} /></Field></div></Modal>}
     {dev && <Modal title={`أجهزة ${dev.name}`} wide onClose={() => setDev(null)}>
       <Field label="إضافة أرقام IMEI (واحد في كل سطر أو مفصولة بمسافة)"><textarea className="input" rows={3} dir="ltr" value={add} onChange={e => setAdd(e.target.value)} /></Field><div style={{ margin: '10px 0' }}><button className="btn" onClick={addDevices} disabled={!add.trim()}>إضافة للمخزون</button></div>
-      <Table rows={devs} cols={[{ h: 'IMEI', r: r => <bdi>{r.imei}</bdi> }, { h: 'الحالة', r: r => r.status === 'in_stock' ? <span className="badge ok">بالمخزون</span> : <span className="badge">مباع</span> }, { h: 'التكلفة', num: true, r: r => money(r.cost) }, { h: '', r: r => r.status === 'in_stock' && <button className="btn ghost sm" onClick={() => delDev(r)}>حذف</button> }]} /></Modal>}
+      <Table rows={devs} cols={[{ h: 'IMEI', r: r => <bdi>{r.imei}</bdi> }, { h: 'الحالة', r: r => r.status === 'in_stock' ? <span class
+Name="badge ok">بالمخزون</span> : <span className="badge">مباع</span> }, { h: 'التكلفة', num: true, r: r => money(r.cost) }, { h: '', r: r => r.status === 'in_stock' && <button className="btn ghost sm" onClick={() => delDev(r)}>حذف</button> }]} /></Modal>}
   </>;
 }
 
@@ -236,7 +252,8 @@ export function Repairs() {
       <p>العميل: <b>{det.customer_name}</b> <bdi>{det.phone}</bdi> · العطل: {det.issue}</p>
       <h4>قطع الغيار (التكلفة {money(det.parts_cost)} · الربح {money(det.price - det.parts_cost)})</h4>
       <Table rows={det.parts} cols={[{ h: 'القطعة', k: 'name' }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'التكلفة', num: true, r: r => money(r.cost) }, { h: '', r: r => <button className="btn ghost sm" onClick={() => delPart(r)}>حذف</button> }]} />
-      <div className="fgrid" style={{ marginTop: 10 }}><Field label="من المخزون (اختياري)"><select className="input" value={part.product_id} onChange={e => { const p = (spares || []).find(x => String(x.id) === e.target.value); setPart({ ...part, product_id: e.target.value, name: p ? p.name : part.name, cost: p && p.cost !== undefined ? p.cost : part.cost }); }}><option value="">قطعة خارجية</option>{(spares || []).filter(p => !p.track_imei).map(p => <option key={p.id} value={p.id}>{p.name} ({p.stock})</option>)}</select></Field>
+      <div className="fgrid" style={{ marginTop: 10 }}><Field label="من المخزون (اختياري)"><select className="input" value={part.product_id} onChange={e => { const p = (spares || []).find(x => String(x.id) === e.target.value); setPart({ ...part, product_id: e.target.value, name: 
+p ? p.name : part.name, cost: p && p.cost !== undefined ? p.cost : part.cost }); }}><option value="">قطعة خارجية</option>{(spares || []).filter(p => !p.track_imei).map(p => <option key={p.id} value={p.id}>{p.name} ({p.stock})</option>)}</select></Field>
         <Field label="الاسم"><input className="input" value={part.name} onChange={e => setPart({ ...part, name: e.target.value })} /></Field><Field label="الكمية"><input className="input" type="number" min="1" value={part.qty} onChange={e => setPart({ ...part, qty: e.target.value })} /></Field><Field label="التكلفة"><input className="input" type="number" value={part.cost} onChange={e => setPart({ ...part, cost: e.target.value })} /></Field></div>
       <div style={{ marginTop: 10 }}><button className="btn" onClick={addPart}>إضافة قطعة</button> <button className="btn ghost noprint" onClick={() => window.print()}>طباعة إيصال</button></div>
     </Modal>}
