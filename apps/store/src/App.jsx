@@ -449,6 +449,11 @@ const BRAND_ART = {
   accessories: { cls: 'a-acc', imgs: ['watch-orange', 'buds-white', 'head-black'] },
   parts: { cls: 'a-acc', imgs: ['prot-1', 'case-clear', 'cable-blue'] },
 };
+const BRAND_VIDEO = {
+  samsung: 'f0_IQ5vQJJk', xiaomi: 'xRxNE_EXybk', honor: 'ycQiKUGCO8c', realme: '0cBHheyjH2Q',
+  vivo: 'ZjBGYV-tees', infinix: 'FAH0ZtCh1ls', tecno: 'XrugE4877gI', huawei: 'WL33lgQGuD4',
+  oneplus: 'kQFFdf955dE', motorola: 'rHw1lFXqP5Q', nothing: 'fovp8nAT9DI', oppo: 'wRYEKkKjOR4',
+};
 function BrandHero({ slug, title, subtitle }) {
   const { t, ar } = useLang();
   const art = BRAND_ART[slug] || BRAND_ART.accessories;
@@ -456,7 +461,12 @@ function BrandHero({ slug, title, subtitle }) {
   const tag = t(tagKey) === tagKey ? ((BRAND_HERO[ar ? 'ar' : 'en'][slug] || {}).tag || '') : t(tagKey);
   return (
     <section className={'bhero ' + art.cls}>
-      <LazyVideo className="bvid" src={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}.mp4`} poster={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}-poster.jpg`} />
+      {BRAND_VIDEO[slug]
+        ? <div className="bvid" aria-hidden="true" style={{ overflow: 'hidden', pointerEvents: 'none', transform: 'none' }}>
+            <iframe src={`https://www.youtube-nocookie.com/embed/${BRAND_VIDEO[slug]}?autoplay=1&mute=1&loop=1&playlist=${BRAND_VIDEO[slug]}&controls=0&modestbranding=1&rel=0&playsinline=1`} title={title || 'brand video'} loading="lazy" allow="autoplay; encrypted-media; picture-in-picture" style={{ position: 'absolute', top: '50%', left: '50%', width: '177.78vh', height: '56.25vw', minWidth: '100%', minHeight: '100%', transform: 'translate(-50%,-50%)', border: 0 }} />
+            <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg,rgba(6,8,20,.82),rgba(6,8,20,.45) 55%,rgba(6,8,20,.25))' }} />
+          </div>
+        : <LazyVideo className="bvid" src={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}.mp4`} poster={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}-poster.jpg`} />}
       <div className="bwrap container">
         <div className="btxt">
           <span className="pill">{tag}</span>
