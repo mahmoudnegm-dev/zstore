@@ -717,19 +717,21 @@ function range(q) {
 }
 async function summary(from, to) {
   const s = await db.get("SELECT COUNT(*) n, COALESCE(SUM(total),0) revenue, COALESCE(SUM(cogs),0) cogs, COALESCE(SUM(paid),0) collected, COALESCE(SUM(discount),0) discounts FROM sales WHERE status='completed' AND date(created_at) BETWEEN ? AND ?", from, to);
+  // profit only counts items whose cost is recorded: cost 0 means "not entered yet", not "free"
+  const k = await db.get("SELECT COALESCE(SUM(CASE WHEN i.cost>0 THEN i.qty*(i.price-i.cost) ELSE 0 END),0) profit, COALESCE(SUM(CASE WHEN i.cost>0 THEN i.qty*i.cost ELSE 0 END),0) cogs, COALESCE(SUM(CASE WHEN i.cost>0 THEN 1 ELSE 0 END),0) costed, COALESCE(SUM(CASE WHEN i.cost>0 THEN 0 ELSE 1 END),0) unknown_items FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.status='completed' AND date(s.created_at) BETWEEN ? AND ?", from, to);
   const r = await db.get("SELECT COUNT(*) n, COALESCE(SUM(price),0) revenue, COALESCE(SUM(parts_cost),0) cost FROM repairs WHERE status='delivered' AND date(delivered_at) BETWEEN ? AND ?", from, to);
   const e = (await db.get('SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE date BETWEEN ? AND ?', from, to)).t;
-  const gross = s.revenue - s.cogs, repairProfit = r.revenue - r.cost;
-  return { from, to, sales_count: s.n, sales_revenue: s.revenue, sales_cogs: s.cogs, sales_profit: gross, discounts: s.discounts, collected: s.collected, repairs_count: r.n, repairs_revenue: r.revenue, repairs_profit: repairProfit, expenses: e, net_profit: gross + repairProfit - e, total_revenue: s.revenue + r.revenue };
+  const gross = k.profit, repairProfit = r.revenue - r.cost;
+  return { from, to, sales_count: s.n, sales_revenue: s.revenue, sales_cogs: k.cogs, sales_profit: gross, items_without_cost: k.unknown_items, profit_incomplete: k.unknown_items > 0, discounts: s.discounts, collected: s.collected, repairs_count: r.n, repairs_revenue: r.revenue, repairs_profit: repairProfit, expenses: e, net_profit: gross + repairProfit - e, total_revenue: s.revenue + r.revenue };
 }
 app.get('/api/reports/summary', P('reports'), async (req, res) => { const { from, to } = range(req.query); res.json(await summary(from, to)); });
 app.get('/api/reports/series', P('reports'), async (req, res) => {
   const { from, to } = range(req.query), fmt = req.query.group === 'month' ? '%Y-%m' : '%Y-%m-%d';
-  res.json(await db.all(`SELECT DATE_FORMAT(created_at,'${fmt}') period, COUNT(*) n, SUM(total) revenue, SUM(total-cogs) profit FROM sales WHERE status='completed' AND date(created_at) BETWEEN ? AND ? GROUP BY 1 ORDER BY 1`, from, to));
+  res.json(await db.all(`SELECT DATE_FORMAT(created_at,'${fmt}') period, COUNT(*) n, SUM(total) revenue, SUM(CASE WHEN cogs>0 THEN total-cogs ELSE 0 END) profit FROM sales WHERE status='completed' AND date(created_at) BETWEEN ? AND ? GROUP BY 1 ORDER BY 1`, from, to));
 });
 app.get('/api/reports/top-products', P('reports'), async (req, res) => {
   const { from, to } = range(req.query);
-  res.json(await db.all("SELECT i.product_id, i.name, SUM(i.qty) qty, SUM(i.qty*i.price) revenue, SUM(i.qty*(i.price-i.cost)) profit FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.status='completed' AND date(s.created_at) BETWEEN ? AND ? GROUP BY i.product_id, i.name ORDER BY qty DESC LIMIT 20", from, to));
+  res.json(await db.all("SELECT i.product_id, i.name, SUM(i.qty) qty, SUM(i.qty*i.price) revenue, SUM(CASE WHEN i.cost>0 THEN i.qty*(i.price-i.cost) ELSE 0 END) profit FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.status='completed' AND date(s.created_at) BETWEEN ? AND ? GROUP BY i.product_id, i.name ORDER BY qty DESC LIMIT 20", from, to));
 });
 app.get('/api/reports/debts', P('reports'), async (req, res) => res.json({
   customers: await db.all("SELECT c.id,c.name,c.phone, SUM(s.total-s.paid) balance FROM sales s JOIN customers c ON c.id=s.customer_id WHERE s.status='completed' GROUP BY c.id HAVING balance>0.001 ORDER BY balance DESC"),

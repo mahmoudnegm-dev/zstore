@@ -13,9 +13,9 @@ export function Dashboard({ me }) {
   return <>
     <div className="stats">
       <Stat l="مبيعات اليوم" v={money(d.today.sales_revenue)} c="mint" sub={`${d.today.sales_count} فاتورة`} />
-      {full && <Stat l="ربح اليوم" v={money(d.today.net_profit)} />}
+      {full && <Stat l="ربح اليوم" v={d.today.profit_incomplete ? '—' : money(d.today.net_profit)} sub={d.today.profit_incomplete ? `${d.today.items_without_cost} بند من غير تكلفة` : undefined} />}
       {full && <Stat l="مبيعات الشهر" v={money(d.month.sales_revenue)} sub={`${d.month.sales_count} فاتورة`} />}
-      {full && <Stat l="صافي ربح الشهر" v={money(d.month.net_profit)} c="gold" sub={`مصروفات ${money(d.month.expenses)}`} />}
+      {full && <Stat l="صافي ربح الشهر" v={d.month.profit_incomplete ? '—' : money(d.month.net_profit)} c="gold" sub={d.month.profit_incomplete ? `${d.month.items_without_cost} بند من غير تكلفة` : `مصروفات ${money(d.month.expenses)}`} />}
       <Stat l="طلبات جديدة" v={d.pending_orders} c={d.pending_orders ? 'warn' : undefined} />
       <Stat l="صيانة مفتوحة" v={d.open_repairs} />
       <Stat l="نقص مخزون" v={d.low_stock} c={d.low_stock ? 'danger' : undefined} />
@@ -93,7 +93,8 @@ export function Reports() {
     <div className="tools"><Field label="من"><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="إلى"><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>
       <Field label="التجميع"><select className="input" value={group} onChange={e => setGroup(e.target.value)}><option value="day">يومي</option><option value="month">شهري</option></select></Field>
       <button className="btn ghost noprint" onClick={() => window.print()}>طباعة</button></div>
-    {s && <div className="stats"><Stat l="إيراد المبيعات" v={money(s.sales_revenue)} c="mint" sub={`${s.sales_count} فاتورة`} /><Stat l="تكلفة البضاعة" v={money(s.sales_cogs)} /><Stat l="ربح المبيعات" v={money(s.sales_profit)} /><Stat l="ربح الصيانة" v={money(s.repairs_profit)} sub={`${s.repairs_count} جهاز`} /><Stat l="المصروفات" v={money(s.expenses)} c="danger" /><Stat l="صافي الربح" v={money(s.net_profit)} c="gold" /></div>}
+    {s && <div className="stats"><Stat l="إيراد المبيعات" v={money(s.sales_revenue)} c="mint" sub={`${s.sales_count} فاتورة`} /><Stat l="تكلفة البضاعة" v={s.profit_incomplete ? '—' : money(s.sales_cogs)} /><Stat l="ربح المبيعات" v={s.profit_incomplete ? '—' : money(s.sales_profit)} /><Stat l="ربح الصيانة" v={money(s.repairs_profit)} sub={`${s.repairs_count} جهاز`} /><Stat l="المصروفات" v={money(s.expenses)} c="danger" /><Stat l="صافي الربح" v={s.profit_incomplete ? '—' : money(s.net_profit)} c="gold" /></div>}
+    {s && s.profit_incomplete && <p className="muted" style={{ margin: '10px 0 0' }}>{s.items_without_cost} بند بيع من غير تكلفة مسجلة — الأرباح مش بتتحسب لحد ما تدخل سعر التكلفة من صفحة المنتجات.</p>}
     <div className="card"><h3 style={{ margin: '14px 16px 0' }}>المبيعات</h3><div className="chart" style={{ paddingBottom: 30, overflowX: 'auto' }}>{(series || []).map(x => <div key={x.period} className="b" title={`${x.period}: ${money(x.revenue)}`} style={{ height: (x.revenue / max * 100) + '%', minWidth: 22 }}><span>{x.period.slice(group === 'day' ? 5 : 2)}</span></div>)}{series && !series.length && <span className="muted">لا توجد بيانات</span>}</div></div>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))', gap: 16 }}>
       <div><h3>الأكثر مبيعاً</h3><Table rows={top} cols={[{ h: 'المنتج', k: 'name' }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'الإيراد', num: true, r: r => money(r.revenue) }, { h: 'الربح', num: true, r: r => money(r.profit) }]} /></div>

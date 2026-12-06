@@ -600,3 +600,7 @@ footer .cols>div:nth-child(2) h4{grid-column:1/-1}
 /* hero secondary CTA: the hero is always dark, so this button keeps light text in both themes */
 .btn.ghost.light, :root:not([data-theme="dark"]) .btn.ghost.light{background:rgba(255,255,255,.10);color:#f6f2e7;border-color:rgba(246,242,231,.45)}
 .btn.ghost.light:hover, :root:not([data-theme="dark"]) .btn.ghost.light:hover{background:rgba(255,255,255,.2);color:#fff;border-color:#e6bd45}
+
+/* fine print in the chat start form: darker in light mode for comfortable contrast */
+:root:not([data-theme="dark"]) .chat-fine{color:#465061}
+:root:not([data-theme="dark"]) .chat-fine a{color:#7a5808}
