@@ -150,7 +150,7 @@ export function Invoice({ inv, onClose }) {
       </div>
       <div className="inv-parties">
         <div><span>العميل</span><b>{inv.customer_name || 'عميل نقدي'}</b>{inv.customer_phone ? <span dir="ltr">{inv.customer_phone}</span> : null}</div>
-        <div><span>طريقة الدفع</span><b>{inv.method || 'كاش'}</b></div>
+        <div><span>طريقة الدفع</span><b>{!inv.method || inv.method === 'cash' ? 'كاش' : inv.method}</b></div>
         <div><span>الكاشير</span><b>{inv.user_name || '—'}</b></div>
       </div>
       <table className="inv-tbl">
