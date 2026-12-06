@@ -331,9 +331,9 @@ function Header() {
         </nav>
         <div className="hactions">
           <button className="btn ghost sm search-btn" onClick={() => setSOpen(o => !o)} aria-label={t('search')} aria-expanded={sOpen}><Icon n={sOpen ? 'x' : 'search'} size={18} /></button>
-          <ThemeToggle />
-          <LangToggle />
-          <Link to="/account" className="btn ghost acct-btn" aria-label={ar ? 'حسابي' : 'My account'} title={ar ? 'حسابي' : 'My account'}><Icon n="users" size={18} /><span className="lbl">{ar ? 'حسابي' : 'Account'}</span></Link>
+          <span className="hx"><ThemeToggle /></span>
+          <span className="hx"><LangToggle /></span>
+          <Link to="/account" className="btn ghost acct-btn hx" aria-label={ar ? 'حسابي' : 'My account'} title={ar ? 'حسابي' : 'My account'}><Icon n="users" size={18} /><span className="lbl">{ar ? 'حسابي' : 'Account'}</span></Link>
           <Link to="/cart" className="btn ghost cart-btn" aria-label={t('cart')}><Icon n="cart" />{cart.count > 0 && <span className="count">{cart.count}</span>}</Link>
         </div>
       </div>

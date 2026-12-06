@@ -702,3 +702,21 @@ footer.site .demo-note{margin-top:10px!important}
   footer.site .credit .credit-names{white-space:normal;overflow-wrap:anywhere;max-width:100%}
   .foot-bottom{padding-inline:4px}
 }
+
+/* ---------- header fit on phones + footer fixes ---------- */
+html,body{overflow-x:clip}
+header.site .container>*{min-width:0}
+.hactions{flex-shrink:0}
+@media(max-width:430px){
+  .hactions .hx{display:none}
+  header.site .container{gap:6px}
+  .hactions{gap:6px}
+  .logo{margin-inline-start:0;gap:6px}
+  .burger{padding-inline:8px}
+}
+.foot-bottom{width:100%;max-width:100%;justify-self:center;margin-inline:auto;text-align:center;justify-items:center;grid-column:1/-1;align-self:stretch}
+.foot-bottom>p{width:100%;max-width:100%;text-align:center}
+@media(max-width:640px){
+  footer.site .credit{flex-direction:column;align-items:center;text-align:center}
+  footer.site .credit .credit-names{display:block;white-space:normal;text-align:center;max-width:100%}
+}
