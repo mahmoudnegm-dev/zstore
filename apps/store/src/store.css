@@ -686,3 +686,19 @@ footer .cols>div:nth-child(2) h4{grid-column:1/-1}
   .hero2 .eyebrow{font-size:.72rem}
   .hero2 h1{font-size:clamp(1.55rem,5.6vw,2.3rem)}
 }
+
+/* ---------- footer: tidy credit block ---------- */
+.foot-bottom{display:grid;gap:6px;margin-top:18px;padding-top:16px;border-top:1px solid rgba(255,255,255,.08)}
+footer.site .copy{margin:0}
+footer.site .credit{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:6px;margin:0;font-size:.9rem;color:#e9ecf3}
+footer.site .credit .credit-by{color:var(--gold);font-weight:700;font-size:.8rem;letter-spacing:.02em}
+footer.site .credit .credit-names{font-weight:800;color:#fff;letter-spacing:.01em}
+footer.site .demo-note{margin-top:10px!important}
+@media(max-width:640px){
+  footer.site{padding:32px 0 22px}
+  footer.site .tl{margin-bottom:18px;font-size:.92rem}
+  footer.site .credit{flex-direction:column;gap:3px;font-size:.86rem;line-height:1.5}
+  footer.site .credit .credit-by{font-size:.74rem}
+  footer.site .credit .credit-names{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+  .foot-bottom{padding-inline:4px}
+}

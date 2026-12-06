@@ -99,6 +99,13 @@ function Shell({ me, onLogout }) {
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </div>
+        <footer className="admin-foot">
+          <span className="af-brand">Z.STORE</span>
+          <span className="af-sep" aria-hidden="true">·</span>
+          <span>© {new Date().getFullYear()}</span>
+          <span className="af-sep" aria-hidden="true">·</span>
+          <span className="af-credit">تصميم وتطوير <bdi>Mahmoud Negm</bdi> و<bdi>Mahmoud Abo Gazia</bdi></span>
+        </footer>
       </div>
     </div>
   );

@@ -259,3 +259,14 @@ table.t td.num,table.t th.num{text-align:end;font-variant-numeric:tabular-nums}
   .row2{gap:6px}
   .btn{padding:9px 14px}
 }
+
+/* ---------- admin footer: quiet credit line ---------- */
+.admin-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:7px;padding:14px 18px 18px;margin-top:auto;color:var(--muted);font-size:.78rem;border-top:1px solid var(--line)}
+.admin-foot .af-brand{font-weight:800;color:var(--mint);letter-spacing:.04em}
+.admin-foot .af-sep{opacity:.45}
+.admin-foot .af-credit bdi{font-weight:700;color:var(--text);letter-spacing:.01em;unicode-bidi:isolate}
+@media(max-width:640px){
+  .admin-foot{flex-direction:column;gap:2px;padding:12px 12px 16px;font-size:.74rem;line-height:1.6;text-align:center}
+  .admin-foot .af-sep{display:none}
+  .admin-foot .af-credit{max-width:100%;overflow-wrap:anywhere}
+}

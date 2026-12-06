@@ -376,9 +376,11 @@ function Footer() {
       </div>
       <h4 style={{ margin: '4px 0' }}>{t('follow_us')}</h4>
       <div className="social">{wa && <a className="wa" href={wa} target="_blank" rel="noreferrer" aria-label="WhatsApp"><Icon n="whatsapp" size={18} /></a>}{fb && <a className="fb" href={fb} target="_blank" rel="noreferrer" aria-label="Facebook"><Icon n="facebook" size={18} /></a>}</div>
-      <p className="copy">© {new Date().getFullYear()} Z.STORE. {t('rights')}</p>
-      <p className="credit">{t('credit')}</p>
-      <p className="copy demo-note">{t('demo_note')}</p>
+      <div className="foot-bottom">
+        <p className="copy">© {new Date().getFullYear()} Z.STORE · {t('rights')}</p>
+        <p className="credit"><span className="credit-by">{t('credit_by')}</span><bdi className="credit-names">{t('credit')}</bdi></p>
+        <p className="copy demo-note">{t('demo_note')}</p>
+      </div>
     </div></footer>
   );
 }
