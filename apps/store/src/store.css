@@ -517,3 +517,53 @@ footer .cols>div:nth-child(2) h4{grid-column:1/-1}
   :root:not([data-theme="dark"]) body{font-size:15.5px}
   :root:not([data-theme="dark"]) .sec{padding:44px 0}
 }
+
+
+/* ================= WhatsApp skin for the store chat (appended) ================= */
+.chat-live{--wa-bg:#efeae2;--wa-in:#ffffff;--wa-out:#d9fdd3;--wa-text:#111b21;--wa-meta:#667781;
+  --wa-blue:#53bdeb;--wa-panel:#f0f2f5;--wa-head:#f0f2f5;--wa-day:#ffffff;--wa-quote:#06cf9c;--wa-dot:rgba(11,20,26,.05);--wa-shadow:0 1px .5px rgba(11,20,26,.13)}
+[data-theme="dark"] .chat-live{--wa-bg:#0b141a;--wa-in:#202c33;--wa-out:#005c4b;--wa-text:#e9edef;--wa-meta:#8696a0;
+  --wa-panel:#202c33;--wa-head:#202c33;--wa-day:#182229;--wa-dot:rgba(255,255,255,.035);--wa-shadow:0 1px .5px rgba(0,0,0,.4)}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .chat-live{--wa-bg:#0b141a;--wa-in:#202c33;--wa-out:#005c4b;--wa-text:#e9edef;--wa-meta:#8696a0;
+    --wa-panel:#202c33;--wa-head:#202c33;--wa-day:#182229;--wa-dot:rgba(255,255,255,.035);--wa-shadow:0 1px .5px rgba(0,0,0,.4)}
+}
+.chat-live{border-radius:12px}
+.chat-head{background:var(--wa-head);border-bottom:1px solid var(--wa-dot);padding:9px 14px}
+.chat-head .who b{font-size:.95rem;color:var(--wa-text)}
+.chat-head .who span{font-size:.76rem;color:var(--wa-meta)}
+.chat-head .who span.on{color:var(--wa-quote);font-weight:700}
+.chat-body{background-color:var(--wa-bg);background-image:radial-gradient(var(--wa-dot) 1px,transparent 1px);background-size:20px 20px;padding:14px 12px}
+.chat-day{background:var(--wa-day);color:var(--wa-meta);border:0;box-shadow:var(--wa-shadow);font-weight:600;font-size:.72rem;padding:5px 12px}
+.chat-row{margin:2px 0}
+.chat-row .bubble{background:var(--wa-in);color:var(--wa-text);border:0;border-radius:8px;box-shadow:var(--wa-shadow);
+  padding:6px 9px 7px;font-size:.94rem;line-height:1.45;max-width:min(80%,560px)}
+.chat-row.them .bubble{border-start-start-radius:0}
+.chat-row.me .bubble{background:var(--wa-out);color:var(--wa-text);border-start-end-radius:0}
+.chat-row .bubble.pending{opacity:.7}
+.chat-row .meta{color:var(--wa-meta);font-size:.68rem;gap:3px;margin-top:2px;opacity:1}
+.chat-row.me .meta{color:var(--wa-meta)}
+.chat-row .tk{font-size:.78rem;font-weight:700;letter-spacing:-3px;line-height:1;color:var(--wa-meta)}
+.chat-row .tk.read{color:var(--wa-blue)}
+.chat-row .tk.wait{letter-spacing:0;opacity:.7}
+.chat-row .quote{border-inline-start:4px solid var(--wa-quote);background:rgba(11,20,26,.06);border-radius:4px;padding:3px 8px;margin-bottom:4px;display:grid;gap:1px}
+.chat-row.me .quote{background:rgba(11,20,26,.08)}
+.chat-row .quote b{font-size:.74rem;color:var(--wa-quote)}
+.chat-row .quote span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.8rem;color:var(--wa-meta)}
+.chat-reply{color:var(--wa-meta)}
+.bubble.typing{background:var(--wa-in);padding:11px 13px}
+.bubble.typing i{background:var(--wa-meta);width:7px;height:7px}
+.chat-empty{display:grid;place-items:center;gap:10px;text-align:center;color:var(--wa-meta);padding:40px 18px}
+.chat-empty p{margin:0;max-width:320px;font-size:.88rem;line-height:1.7}
+.chat-replying{background:var(--wa-panel);border-top:0;color:var(--wa-text);padding:7px 12px}
+.chat-replying .q{display:grid;gap:1px;border-inline-start:4px solid var(--wa-quote);padding-inline-start:8px;min-width:0}
+.chat-replying .q b{font-size:.74rem;color:var(--wa-quote)}
+.chat-replying .q span{font-size:.8rem;color:var(--wa-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-compose{background:var(--wa-panel);border-top:0;padding:8px 10px;gap:8px;align-items:center}
+.chat-compose .input{background:var(--wa-in);color:var(--wa-text);border:0;border-radius:8px;padding:11px 14px}
+.chat-compose .input::placeholder{color:var(--wa-meta)}
+.chat-send{width:44px;height:44px;flex:0 0 44px;padding:0;border-radius:50%;background:#00a884;color:#fff;display:grid;place-items:center}
+.chat-send:hover{filter:brightness(1.08)}
+.chat-send:disabled{opacity:.5}
+.chat-err{background:rgba(196,42,63,.1)}
+@media(max-width:640px){ .chat-live{height:calc(100dvh - 84px);border-radius:0} .chat-row .bubble{max-width:86%} }

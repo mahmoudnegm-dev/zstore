@@ -99,3 +99,43 @@ table.t td.num,table.t th.num{text-align:end;font-variant-numeric:tabular-nums}
 @media(max-width:900px){.chatx{grid-template-columns:1fr}.chatx-thread{height:calc(100vh - 210px)}.chatx-list{max-height:40vh}}
 .navbadge{margin-inline-start:auto;background:#d4183d;color:#fff;border-radius:99px;font-size:.7rem;font-weight:800;min-width:19px;height:19px;display:grid;place-items:center;padding:0 5px}
 .side a{display:flex;align-items:center;gap:10px}
+
+
+/* ================= WhatsApp skin for the admin inbox (appended) ================= */
+.chatx{--wa-bg:#0b141a;--wa-in:#202c33;--wa-out:#005c4b;--wa-text:#e9edef;--wa-meta:#8696a0;
+  --wa-blue:#53bdeb;--wa-panel:#202c33;--wa-day:#182229;--wa-quote:#06cf9c;--wa-dot:rgba(255,255,255,.035);--wa-shadow:0 1px .5px rgba(0,0,0,.4)}
+.chatx-body{background-color:var(--wa-bg);background-image:radial-gradient(var(--wa-dot) 1px,transparent 1px);background-size:20px 20px;padding:14px 12px}
+.chatx-head{background:var(--wa-panel);border-bottom:1px solid rgba(255,255,255,.06)}
+.chatx-head .av.lg{width:40px;height:40px;flex:0 0 40px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:linear-gradient(135deg,#3df2b0,#10c785);color:#06251a}
+.chatx-head .hinfo{display:grid;flex:1;min-width:0}
+.chatx-day{background:var(--wa-day);color:var(--wa-meta);border:0;box-shadow:var(--wa-shadow);font-weight:600;padding:5px 12px}
+.chatx-row{margin:2px 0}
+.chatx-row .bubble{background:var(--wa-in);color:var(--wa-text);border:0;border-radius:8px;box-shadow:var(--wa-shadow);padding:6px 9px 7px;max-width:min(78%,620px)}
+.chatx-row.them .bubble{border-start-start-radius:0}
+.chatx-row.me .bubble{background:var(--wa-out);color:var(--wa-text);border-start-end-radius:0}
+.chatx-row .bubble.pending{opacity:.7}
+.chatx-row .meta{color:var(--wa-meta);font-size:.68rem;gap:3px;margin-top:2px}
+.chatx-row.me .meta{color:var(--wa-meta)}
+.chatx-row .tk{font-size:.78rem;font-weight:700;letter-spacing:-3px;line-height:1;color:var(--wa-meta)}
+.chatx-row .tk.read{color:var(--wa-blue)}
+.chatx-row .tk.wait{letter-spacing:0;opacity:.7}
+.chatx-row .quote{border-inline-start:4px solid var(--wa-quote);background:rgba(11,20,26,.3);border-radius:4px;padding:3px 8px;margin-bottom:4px;display:grid;gap:1px;opacity:1}
+.chatx-row .quote b{font-size:.74rem;color:var(--wa-quote)}
+.chatx-row .quote span{font-size:.8rem;color:var(--wa-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatx-reply{color:var(--wa-meta);padding:4px}
+.bubble.typing{background:var(--wa-in);display:flex;gap:4px;padding:11px 13px}
+.bubble.typing i{width:7px;height:7px;border-radius:50%;background:var(--wa-meta);animation:cblink 1.2s infinite}
+.bubble.typing i:nth-child(2){animation-delay:.2s}
+.bubble.typing i:nth-child(3){animation-delay:.4s}
+@keyframes cblink{0%,60%,100%{opacity:.3}30%{opacity:1}}
+.chatx-replying{background:var(--wa-panel);border-top:0;padding:7px 12px}
+.chatx-replying .q{display:grid;gap:1px;border-inline-start:4px solid var(--wa-quote);padding-inline-start:8px;min-width:0}
+.chatx-replying .q b{font-size:.74rem;color:var(--wa-quote)}
+.chatx-replying .q span{font-size:.8rem;color:var(--wa-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatx-compose{background:var(--wa-panel);border-top:0;padding:8px 10px;align-items:center}
+.chatx-compose .input{background:#2a3942;border:0;color:var(--wa-text);border-radius:8px;padding:11px 14px}
+.chatx-compose .input::placeholder{color:var(--wa-meta)}
+.chatx-send{width:44px;height:44px;flex:0 0 44px;padding:0;border-radius:50%;background:#00a884;color:#fff;display:grid;place-items:center}
+.chatx-send:hover{filter:brightness(1.08)}
+.chatx-send:disabled{opacity:.5}
+.typingline{color:#06cf9c;font-style:normal;font-weight:700}

@@ -27,15 +27,29 @@ const dayLabel = (s, ar) => {
   try { return d.toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long' }); } catch (_) { return dayKey(s); }
 };
 
-// polling hook: refresh every `ms` while the tab is visible
+// whatsapp-style ticks: one tick = sent, two grey = delivered, two blue = read
+function Ticks({ m }) {
+  if (m.pending) return <span className="tk wait">◌</span>;
+  if (m.read_at) return <span className="tk read" title="read">✓✓</span>;
+  if (m.delivered_at) return <span className="tk" title="delivered">✓✓</span>;
+  return <span className="tk" title="sent">✓</span>;
+}
+
+// polling hook: one request every `ms`, only while the tab is visible
 function usePoll(fn, ms, on) {
   const ref = useRef(fn); ref.current = fn;
   useEffect(() => {
     if (!on) return;
     let stop = false, timer;
-    const tick = async () => { if (stop) return; if (!document.hidden) { try { await ref.current(); } catch (_) {} } timer = setTimeout(tick, ms); };
-    tick();
-    return () => { stop = true; clearTimeout(timer); };
+    const tick = async () => {
+      if (stop) return;
+      if (!document.hidden) { try { await ref.current(); } catch (_) {} }
+      timer = setTimeout(tick, ms);
+    };
+    timer = setTimeout(tick, 400);
+    const onVis = () => { if (!document.hidden) { clearTimeout(timer); tick(); } };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); };
   }, [ms, on]);
 }
 
@@ -55,7 +69,6 @@ export function ChatPage({ settings, account }) {
   const [starting, setStarting] = useState(false);
   const lastId = useRef(0);
   const boxRef = useRef(null);
-  const endRef = useRef(null);
   const stick = useRef(true);
   const typT = useRef(0);
 
@@ -67,19 +80,24 @@ export function ChatPage({ settings, account }) {
   const load = useCallback(async () => {
     const t = readTok(); if (!t) return;
     const d = await api(`/chat?token=${encodeURIComponent(t)}&after=${lastId.current}`);
-    if (!d.chat) { writeTok(''); setToken(''); setChat(null); return; }
+    if (!d.chat) { writeTok(''); setToken(''); setChat(null); setMsgs([]); lastId.current = 0; return; }
     setChat(d.chat); setTyping(!!d.chat.admin_typing);
     if (d.messages && d.messages.length) {
-      setMsgs(cur => { const seen = new Set(cur.map(m => m.id)); const add = d.messages.filter(m => !seen.has(m.id)); return add.length ? [...cur, ...add] : cur; });
+      setMsgs(cur => {
+        const seen = new Set(cur.map(m => String(m.id)));
+        const add = d.messages.filter(m => !seen.has(String(m.id)));
+        if (!add.length) return cur;
+        return [...cur.filter(m => !String(m.id).startsWith('tmp')), ...add];
+      });
       lastId.current = Math.max(lastId.current, ...d.messages.map(m => m.id));
       setTimeout(() => scrollDown(false), 40);
     }
   }, [scrollDown]);
 
-  usePoll(load, 2500, !!token);
+  usePoll(load, 3000, !!token);
 
   useEffect(() => { if (account && account.acct && !name) setName(account.acct.name || ''); }, [account, name]);
-  useEffect(() => { if (token) load().catch(() => {}); /* first paint */ }, [token, load]);
+  useEffect(() => { if (token) load().catch(() => {}); }, [token, load]);
 
   const start = async e => {
     e.preventDefault(); setErr(''); setStarting(true);
@@ -96,14 +114,22 @@ export function ChatPage({ settings, account }) {
     e && e.preventDefault();
     const body = text.trim(); if (!body || busy) return;
     setBusy(true); setErr('');
-    const optimistic = { id: 'tmp' + Date.now(), author: 'customer', body, reply_to: reply ? reply.id : null, created_at: new Date().toISOString(), pending: true };
+    const tmpId = 'tmp' + Date.now();
+    const optimistic = { id: tmpId, author: 'customer', body, reply_to: reply ? reply.id : null, created_at: new Date().toISOString(), pending: true };
     setMsgs(cur => [...cur, optimistic]); setText(''); const rep = reply; setReply(null);
+    stick.current = true;
     setTimeout(() => scrollDown(true), 30);
     try {
-      await api('/chat/messages', { method: 'POST', body: { token, body, reply_to: rep ? rep.id : null } });
-      await load();
-    } catch (x) { setErr(x.message); setMsgs(cur => cur.filter(m => m.id !== optimistic.id)); setText(body); }
-    finally { setBusy(false); }
+      const r = await api('/chat/messages', { method: 'POST', body: { token, body, reply_to: rep ? rep.id : null } });
+      if (r && r.id) {
+        lastId.current = Math.max(lastId.current, r.id);
+        setMsgs(cur => cur.map(m => (m.id === tmpId ? { ...m, id: r.id, pending: false } : m)));
+      }
+    } catch (x) {
+      setErr(x.message);
+      setMsgs(cur => cur.filter(m => m.id !== tmpId));
+      setText(body); setReply(rep);
+    } finally { setBusy(false); }
   };
 
   const onType = v => {
@@ -112,7 +138,8 @@ export function ChatPage({ settings, account }) {
     if (now - typT.current > 4000 && token) { typT.current = now; api('/chat/typing', { method: 'POST', body: { token } }).catch(() => {}); }
   };
 
-  const byId = useMemo(() => Object.fromEntries(msgs.map(m => [m.id, m])), [msgs]);
+  const byId = useMemo(() => Object.fromEntries(msgs.map(m => [String(m.id), m])), [msgs]);
+  const qOf = m => (m.reply_to ? byId[String(m.reply_to)] : null);
 
   if (!token || !chat) {
     return (
@@ -134,42 +161,54 @@ export function ChatPage({ settings, account }) {
     );
   }
 
+  const sub = typing ? L('بيكتب...', 'typing...') : (chat.status === 'closed' ? L('المحادثة مغلقة', 'Chat closed') : L('محادثة مباشرة مع المتجر', 'Live chat with the store'));
+
   return (
     <div className="container chat-wrap">
       <div className="chat-card chat-live">
         <header className="chat-head">
           <span className="chat-avatar sm"><Icon n="chat" size={18} /></span>
-          <div className="who"><b>{L('فريق Z.STORE', 'Z.STORE team')}</b><span className={typing ? 'on' : ''}>{typing ? L('بيكتب...', 'typing...') : L('متصل الآن', 'online')}</span></div>
+          <div className="who"><b>{L('فريق Z.STORE', 'Z.STORE team')}</b><span className={typing ? 'on' : ''}>{sub}</span></div>
           <Link to="/" className="btn ghost sm">{L('المتجر', 'Store')}</Link>
         </header>
-        <div className="chat-body" ref={boxRef} onScroll={() => { const el = boxRef.current; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+        <div className="chat-body" ref={boxRef} onScroll={() => { const el = boxRef.current; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90; }}>
+          {msgs.length === 0 && (
+            <div className="chat-empty">
+              <span className="chat-avatar sm"><Icon n="chat" size={18} /></span>
+              <p>{L('مفيش رسائل لسه. اكتب سؤالك الأول وهنرد عليك هنا.', 'No messages yet. Send your first question and we will reply here.')}</p>
+            </div>
+          )}
           {msgs.map((m, i) => {
             const prev = msgs[i - 1];
             const newDay = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
             const mine = m.author === 'customer';
-            const q = m.reply_to ? byId[m.reply_to] : null;
+            const q = qOf(m);
             return (
               <React.Fragment key={m.id}>
                 {newDay && <div className="chat-day">{dayLabel(m.created_at, ar)}</div>}
                 <div className={'chat-row ' + (mine ? 'me' : 'them')}>
                   <div className={'bubble' + (m.pending ? ' pending' : '')}>
-                    {q && <div className="quote"><b>{q.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(q.body).slice(0, 90)}</span></div>}
+                    {q && <div className="quote"><b>{q.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(q.body).slice(0, 120)}</span></div>}
                     <div className="txt">{m.body}</div>
-                    <div className="meta"><span>{clock(m.created_at, ar)}</span>{mine && <span className={'ticks' + (m.read_at ? ' read' : '')}>{m.pending ? '🕓' : (m.read_at ? '✓✓' : '✓')}</span>}</div>
+                    <div className="meta"><span className="t">{clock(m.created_at, ar)}</span>{mine && <Ticks m={m} />}</div>
                   </div>
-                  <button className="chat-reply" onClick={() => setReply({ id: m.id, body: m.body, author: m.author })} aria-label={L('رد', 'Reply')}><Icon n="arrowl" size={13} /></button>
+                  <button className="chat-reply" onClick={() => { setReply({ id: m.id, body: m.body, author: m.author }); }} aria-label={L('رد', 'Reply')} title={L('رد', 'Reply')}><Icon n="arrowl" size={14} /></button>
                 </div>
               </React.Fragment>
             );
           })}
-          {typing && <div className="chat-row them"><div className="bubble typing"><i></i><i></i><i></i></div></div>}
-          <div ref={endRef} />
+          {typing && <div className="chat-row them"><div className="bubble typing"><i /><i /><i /></div></div>}
         </div>
-        {reply && <div className="chat-replying"><span>{L('رد على', 'Replying to')}: {String(reply.body).slice(0, 60)}</span><button className="btn ghost sm" onClick={() => setReply(null)} aria-label="x"><Icon n="x" size={12} /></button></div>}
+        {reply && (
+          <div className="chat-replying">
+            <div className="q"><b>{reply.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(reply.body).slice(0, 80)}</span></div>
+            <button className="btn ghost sm" onClick={() => setReply(null)} aria-label="x"><Icon n="x" size={13} /></button>
+          </div>
+        )}
         {err && <div className="chat-err">{err}</div>}
         <form className="chat-compose" onSubmit={send}>
-          <input className="input" value={text} onChange={e => onType(e.target.value)} placeholder={L('اكتب رسالتك...', 'Type a message...')} maxLength={2000} aria-label={L('رسالة', 'Message')} />
-          <button className="btn chat-send" disabled={!text.trim() || busy} aria-label={L('إرسال', 'Send')}><Icon n="arrowl" size={18} /></button>
+          <input className="input" value={text} onChange={e => onType(e.target.value)} placeholder={L('اكتب رسالة', 'Type a message')} maxLength={2000} aria-label={L('رسالة', 'Message')} />
+          <button className="btn chat-send" disabled={!text.trim() || busy} aria-label={L('إرسال', 'Send')} title={L('إرسال', 'Send')}><Icon n="send" size={18} /></button>
         </form>
       </div>
     </div>

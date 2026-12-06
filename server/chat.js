@@ -20,7 +20,7 @@ function mount(ctx) {
     const chat = await db.get('SELECT id,name,phone,account_id,status,admin_typing_at,created_at FROM chats WHERE token=?', t);
     if (!chat) return res.json({ chat: null, messages: [] });
     const after = Math.max(int(req.query.after, 0), 0);
-    const rows = await db.all('SELECT id,author,body,reply_to,read_at,created_at FROM chat_messages WHERE chat_id=? AND id>? ORDER BY id LIMIT 200', chat.id, after);
+    const rows = await db.all('SELECT id,author,body,reply_to,delivered_at,read_at,created_at FROM chat_messages WHERE chat_id=? AND id>? ORDER BY id LIMIT 200', chat.id, after);
     if (rows.length) {
       await db.run("UPDATE chat_messages SET delivered_at=COALESCE(delivered_at,NOW()), read_at=COALESCE(read_at,NOW()) WHERE chat_id=? AND author='admin' AND read_at IS NULL", chat.id);
       await db.run('UPDATE chats SET cust_unread=0 WHERE id=?', chat.id);
@@ -48,10 +48,8 @@ function mount(ctx) {
       t = crypto.randomBytes(18).toString('base64url');
       const r = await db.run('INSERT INTO chats(token,name,phone,account_id,status,last_msg_at) VALUES(?,?,?,?,?,NOW())', t, name, phone || null, accountId, 'open');
       chat = await db.get('SELECT * FROM chats WHERE id=?', r.insertId);
-      // a first line from the shop so the window is never empty
-      await db.run("INSERT INTO chat_messages(chat_id,author,body,read_at) VALUES(?,?,?,NOW())", chat.id, 'admin', 'أهلاً بك في Z.STORE 👋 اكتب سؤالك وهنرد عليك في أسرع وقت.');
     }
-    res.json({ token: t, chat: { id: chat.id, name: chat.name, status: chat.status }, messages: await db.all('SELECT id,author,body,reply_to,read_at,created_at FROM chat_messages WHERE chat_id=? ORDER BY id LIMIT 200', chat.id) });
+    res.json({ token: t, chat: { id: chat.id, name: chat.name, status: chat.status }, messages: await db.all('SELECT id,author,body,reply_to,delivered_at,read_at,created_at FROM chat_messages WHERE chat_id=? ORDER BY id LIMIT 200', chat.id) });
   }));
 
   pub.post('/chat/messages', noStore, limit(120, 600e3), h(async (req, res) => {
@@ -78,6 +76,8 @@ function mount(ctx) {
   // ---------- admin side ----------
   const canChat = P('orders', 'content');
   app.get('/api/chats', canChat, h(async (req, res) => {
+    // the admin inbox has now received these messages -> show double grey ticks on the storefront
+    await db.run("UPDATE chat_messages SET delivered_at=COALESCE(delivered_at,NOW()) WHERE author='customer' AND delivered_at IS NULL").catch(() => {});
     const q = str(req.query.q, 60);
     const w = [], p = [];
     if (q) { w.push('(c.name LIKE ? OR c.phone LIKE ?)'); p.push('%' + q + '%', '%' + q + '%'); }
