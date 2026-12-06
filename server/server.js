@@ -841,6 +841,24 @@ app.get('/api/logs', P('logs'), async (req, res) => {
   res.json(await db.all(`SELECT * FROM activity_logs ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY id DESC LIMIT ${Math.min(int(req.query.limit, 300), 1000)}`, ...p));
 });
 
+// ---------- maintenance: wipe the demo/test transactions once, when the shop goes live ----------
+// The catalog, products, stock, brands, banners and pages are never touched.
+app.post('/api/maintenance/purge-demo', P('settings'), h(async (req, res) => {
+  if (String((req.body || {}).confirm || '') !== 'PURGE-DEMO') throw bad('أكد المسح أول');
+  if (!req.user || req.user.role !== 'admin') throw new HttpError(403, 'للمدير فقط');
+  const order = ['sale_return_items', 'sale_returns', 'sale_items', 'sales', 'orders', 'repair_parts', 'repairs', 'expenses', 'chat_messages', 'chats', 'customers', 'page_views'];
+  const counts = {};
+  for (const t of order) {
+    try { const n = (await db.get('SELECT COUNT(*) n FROM ' + t)).n; await db.run('DELETE FROM ' + t); counts[t] = Number(n); }
+    catch (e) { counts[t] = 'skip'; }
+  }
+  for (const t of ['sales', 'orders', 'repairs', 'expenses', 'customers', 'chats']) {
+    try { await db.run('ALTER TABLE ' + t + ' AUTO_INCREMENT=1'); } catch (_) {}
+  }
+  await log(req, 'purge_demo', 'maintenance', 'purge', counts);
+  res.json({ ok: true, counts });
+}));
+
 // ---------- backups (JSON snapshots stored in the database; downloadable / uploadable for off-site copies) ----------
 const BK = /^zstore-[A-Za-z0-9_-]+\.json\.gz$/;
 const zlib = require('zlib');

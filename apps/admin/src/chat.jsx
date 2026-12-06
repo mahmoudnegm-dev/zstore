@@ -20,6 +20,32 @@ const EMOJI = [
   '✅','❌','⚠️','❓','❗','🕐','📅','📍','🔧','🛠️','🔋','🔌','🎧','⌚','🖥️','🛡️',
 ];
 
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+// reaction chips under a bubble: one reaction per side, tap your own to remove it
+function Reactions({ r, mine, onPick }) {
+  const list = r || {};
+  const groups = {};
+  Object.keys(list).forEach(side => {
+    const e = list[side];
+    if (!e) return;
+    if (!groups[e]) groups[e] = { n: 0, own: false };
+    groups[e].n += 1;
+    if (side === mine) groups[e].own = true;
+  });
+  const entries = Object.keys(groups);
+  if (!entries.length) return null;
+  return (
+    <div className="bubble-reacts">
+      {entries.map(e => (
+        <button type="button" key={e} className={'rx' + (groups[e].own ? ' own' : '')} onClick={ev => { ev.stopPropagation(); onPick(e); }} title={groups[e].own ? 'إزالة التفاعل' : 'تفاعل'}>
+          <span>{e}</span>{groups[e].n > 1 && <b>{groups[e].n}</b>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Ticks({ m }) {
   if (m.pending) return <span className="tk wait">◌</span>;
   if (m.read_at) return <span className="tk read" title="قرأها العميل">✓✓</span>;
@@ -76,6 +102,13 @@ export function Chats() {
         idle.current += 1;
         if (idle.current > 20) setPollMs(20000);
         else if (idle.current > 8) setPollMs(8000);
+      }
+      // reactions on older messages come on every poll, they are not new messages
+      if (d.reactions && d.reactions.length) {
+        setMsgs(cur => cur.map(m => {
+          const upd = d.reactions.find(x => String(x.id) === String(m.id));
+          return upd ? { ...m, reactions: upd.reactions } : m;
+        }));
       }
     } catch (e) { toast(e.message, true); }
   }, [toast]);
@@ -149,6 +182,21 @@ export function Chats() {
       setAtt({ url: r.url, mime: file.type, kind: isImg ? 'image' : 'file', name: file.name, size: file.size });
       setTimeout(() => inputRef.current && inputRef.current.focus(), 40);
     } catch (x) { toast(x.message, true); } finally { setUpBusy(false); }
+  };
+
+  const react = async (m, emoji) => {
+    if (!openId || String(m.id).startsWith('tmp')) return;
+    setSel(null);
+    const cur = (m.reactions || {}).admin || '';
+    const next = cur === emoji ? '' : emoji;
+    setMsgs(list => list.map(x => (String(x.id) === String(m.id) ? { ...x, reactions: { ...(x.reactions || {}), admin: next } } : x)));
+    try {
+      const r = await api(`/chats/${openId}/messages/${m.id}/react`, { method: 'POST', body: { emoji: next } });
+      if (r && r.reactions) setMsgs(list => list.map(x => (String(x.id) === String(m.id) ? { ...x, reactions: r.reactions } : x)));
+    } catch (x) {
+      toast(x.message, true);
+      setMsgs(list => list.map(v => (String(v.id) === String(m.id) ? { ...v, reactions: { ...(v.reactions || {}), admin: cur } } : v)));
+    }
   };
 
   const act = async (kind, m) => {
@@ -243,7 +291,9 @@ export function Chats() {
                           {!!m.body && <div className="txt">{m.body}</div>}
                         </>}
                         <div className="meta"><span className="t">{clock(m.created_at)}</span>{mine && <Ticks m={m} />}</div>
+                        {!del2 && <Reactions r={m.reactions} mine="admin" onPick={e => react(m, e)} />}
                         {String(sel) === String(m.id) && <div className="bubble-actions" onClick={e => e.stopPropagation()}>
+                          <div className="react-row">{QUICK_REACTIONS.map(e => <button type="button" key={e} className={'react-pick' + (((m.reactions || {}).admin) === e ? ' on' : '')} onClick={() => react(m, e)}>{e}</button>)}</div>
                           <button type="button" onClick={() => act('reply', m)}>رد</button>
                           <button type="button" onClick={() => act('copy', m)}>نسخ</button>
                           <button type="button" onClick={() => act('forward', m)}>تحويل</button>

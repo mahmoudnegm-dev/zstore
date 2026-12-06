@@ -326,7 +326,6 @@ function Header() {
           <LangToggle />
           <Link to="/account" className="btn ghost acct-btn" aria-label={ar ? 'حسابي' : 'My account'} title={ar ? 'حسابي' : 'My account'}><Icon n="users" size={18} /><span className="lbl">{ar ? 'حسابي' : 'Account'}</span></Link>
           <Link to="/cart" className="btn ghost cart-btn" aria-label={t('cart')}><Icon n="cart" />{cart.count > 0 && <span className="count">{cart.count}</span>}</Link>
-          <Link className="btn sm ord-now" to="/chat">{t('order_now')}</Link>
         </div>
       </div>
       {sOpen && <form className="search-pop" onSubmit={e => { e.preventDefault(); nav(`/products?q=${encodeURIComponent(q)}`); setSOpen(false); }}>
@@ -339,7 +338,7 @@ function Header() {
           {phoneBrands.map(c => <Link key={c.id} to={`/c/${c.slug}`}>{BRAND_LABEL[c.slug] || c.name}</Link>)}
           <Link to="/brands">{t('all_brands')}</Link>
         </details>
-        <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/repair">{t('nav_repair')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/account">{ar ? 'حسابي' : 'My account'}</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink>
+        <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/repair">{t('nav_repair')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/account">{ar ? 'حسابي' : 'My account'}</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink><NavLink to="/chat">{ar ? 'المحادثة' : 'Chat'}</NavLink>
         <div style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center' }}><ThemeToggle /><LangToggle /></div>
       </div>
     </header>

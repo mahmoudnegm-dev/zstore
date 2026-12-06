@@ -184,3 +184,12 @@ table.t td.num,table.t th.num{text-align:end;font-variant-numeric:tabular-nums}
 .tk{font-size:.72rem;letter-spacing:-1px}
 .tk.read{color:#2ee6a6;font-weight:700}
 .chatx-row.me .tk.read{color:#053a28}
+
+/* emoji reactions on a message (WhatsApp style: pick from the bubble, chip shows under it) */
+.bubble-reacts{display:flex;gap:4px;flex-wrap:wrap;margin-top:-3px;padding-inline-start:4px}
+.bubble-reacts .rx{display:inline-flex;align-items:center;gap:3px;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 7px;font-size:13px;line-height:1.65;cursor:pointer;color:var(--text)}
+.bubble-reacts .rx.own{border-color:var(--mint);background:rgba(16,199,133,.16)}
+.bubble-reacts .rx b{font-size:11px;font-weight:600;opacity:.85}
+.bubble-actions .react-row{display:flex;gap:2px;width:100%;margin-bottom:5px;border-bottom:1px solid var(--line);padding-bottom:5px}
+.bubble-actions .react-pick{background:none;border:0;font-size:17px;line-height:1;padding:3px 4px;cursor:pointer;border-radius:8px}
+.bubble-actions .react-pick:hover,.bubble-actions .react-pick.on{background:rgba(16,199,133,.2)}

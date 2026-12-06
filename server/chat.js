@@ -7,7 +7,11 @@ const db = require('./db');
 const TOKEN_RE = /^[A-Za-z0-9_-]{10,40}$/;
 const body1 = v => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, 2000);
 const KIND = k => (k === 'image' || k === 'file' || k === 'audio' ? k : 'text');
-const MSG = 'id,author,user_id,body,reply_to,kind,attach_url,attach_name,attach_mime,forwarded,deleted_at,deleted_by,delivered_at,read_at,created_at';
+const MSG = 'id,author,user_id,body,reply_to,kind,attach_url,attach_name,attach_mime,forwarded,deleted_at,deleted_by,delivered_at,read_at,created_at,reactions';
+// one reaction per side (customer / admin) per message, kept as {"customer":"👍","admin":"❤️"}
+const REACTIONS = v => { try { const o = JSON.parse(v || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; } };
+const mapMsg = r => ({ ...r, forwarded: !!Number(r.forwarded), reactions: REACTIONS(r.reactions) });
+const EMOJI_RE = /^[^A-Za-z0-9\s]{1,16}$/u;
 // Typing freshness is computed in the database: rows hold store-timezone timestamps, and parsing
 // them as UTC in JS kept the "typing..." indicator on for hours.
 const TYPING = col => `(${col} IS NOT NULL AND ${col} > (NOW() - INTERVAL 6 SECOND))`;
@@ -17,13 +21,19 @@ let migrating = null;
 function migrate() {
   if (migrating) return migrating;
   migrating = (async () => {
-    if (await db.get("SELECT v FROM settings WHERE k='chat_schema_v2'")) return;
-    const stmts = [
-      "ALTER TABLE chat_messages ADD COLUMN kind VARCHAR(12) NOT NULL DEFAULT 'text', ADD COLUMN attach_url VARCHAR(400) NULL, ADD COLUMN attach_name VARCHAR(160) NULL, ADD COLUMN attach_mime VARCHAR(80) NULL, ADD COLUMN forwarded TINYINT NOT NULL DEFAULT 0, ADD COLUMN deleted_at DATETIME NULL, ADD COLUMN deleted_by VARCHAR(10) NULL",
-      'ALTER TABLE chats ADD COLUMN cust_read_at DATETIME NULL',
-    ];
-    for (const s of stmts) { try { await db.run(s); } catch (e) { /* already applied */ } }
-    await db.run("INSERT INTO settings(k,v) VALUES('chat_schema_v2',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+    if (!(await db.get("SELECT v FROM settings WHERE k='chat_schema_v2'"))) {
+      const stmts = [
+        "ALTER TABLE chat_messages ADD COLUMN kind VARCHAR(12) NOT NULL DEFAULT 'text', ADD COLUMN attach_url VARCHAR(400) NULL, ADD COLUMN attach_name VARCHAR(160) NULL, ADD COLUMN attach_mime VARCHAR(80) NULL, ADD COLUMN forwarded TINYINT NOT NULL DEFAULT 0, ADD COLUMN deleted_at DATETIME NULL, ADD COLUMN deleted_by VARCHAR(10) NULL",
+        'ALTER TABLE chats ADD COLUMN cust_read_at DATETIME NULL',
+      ];
+      for (const s of stmts) { try { await db.run(s); } catch (e) { /* already applied */ } }
+      await db.run("INSERT INTO settings(k,v) VALUES('chat_schema_v2',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+    }
+    // v3: emoji reactions on a message
+    if (!(await db.get("SELECT v FROM settings WHERE k='chat_schema_v3'"))) {
+      try { await db.run('ALTER TABLE chat_messages ADD COLUMN reactions VARCHAR(200) NULL'); } catch (e) { /* already applied */ }
+      await db.run("INSERT INTO settings(k,v) VALUES('chat_schema_v3',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+    }
   })().catch(e => { migrating = null; throw e; });
   return migrating;
 }
@@ -32,6 +42,20 @@ function mount(ctx) {
   const { app, pub, h, P, log, limit, int, id, bad, HttpError, str } = ctx;
   const noStore = (_req, res, next) => { res.setHeader('Cache-Control', 'private, no-store'); next(); };
   const ready = () => migrate();
+
+  // flip the caller's reaction on a message: same emoji again removes it, a different one replaces it
+  async function toggleReaction(mid, side, emoji) {
+    const row = await db.get('SELECT reactions FROM chat_messages WHERE id=?', mid);
+    const o = REACTIONS(row && row.reactions);
+    const e = String(emoji || '').trim();
+    if (e && !EMOJI_RE.test(e)) throw bad('إيموجي غير صالح');
+    if (!e || o[side] === e) delete o[side]; else o[side] = e;
+    const payload = Object.keys(o).length ? JSON.stringify(o) : null;
+    await db.run('UPDATE chat_messages SET reactions=? WHERE id=?', payload, mid);
+    return o;
+  }
+  const reactionsOf = cid => db.all("SELECT id,reactions FROM chat_messages WHERE chat_id=? AND reactions IS NOT NULL AND reactions<>''", cid)
+    .then(rows => rows.map(r => ({ id: r.id, reactions: REACTIONS(r.reactions) })));
 
   // ---------- storefront side ----------
   pub.get('/chat', noStore, h(async (req, res) => {
@@ -48,7 +72,7 @@ function mount(ctx) {
     }
     res.json({
       chat: { id: chat.id, name: chat.name, status: chat.status, admin_typing: !!Number(chat.admin_typing), created_at: chat.created_at },
-      messages: rows.map(r => ({ ...r, forwarded: !!Number(r.forwarded) })), now: new Date().toISOString(),
+      messages: rows.map(mapMsg), reactions: await reactionsOf(chat.id), now: new Date().toISOString(),
     });
   }));
 
@@ -72,7 +96,7 @@ function mount(ctx) {
       chat = await db.get('SELECT * FROM chats WHERE id=?', r.insertId);
     }
     const messages = await db.all(`SELECT ${MSG} FROM chat_messages WHERE chat_id=? ORDER BY id LIMIT 300`, chat.id);
-    res.json({ token: t, chat: { id: chat.id, name: chat.name, status: chat.status }, messages: messages.map(r => ({ ...r, forwarded: !!Number(r.forwarded) })) });
+    res.json({ token: t, chat: { id: chat.id, name: chat.name, status: chat.status }, messages: messages.map(mapMsg), reactions: await reactionsOf(chat.id) });
   }));
 
   pub.post('/chat/messages', noStore, limit(120, 600e3), h(async (req, res) => {
@@ -107,6 +131,21 @@ function mount(ctx) {
     const t = String((req.body || {}).token || '');
     if (TOKEN_RE.test(t)) await db.run('UPDATE chats SET cust_typing_at=NULL WHERE token=?', t);
     res.json({ ok: true });
+  }));
+
+  // the visitor reacts to a message (or takes the reaction back)
+  pub.post('/chat/react', noStore, limit(150, 600e3), h(async (req, res) => {
+    await ready();
+    const b = req.body || {};
+    const t = String(b.token || '');
+    if (!TOKEN_RE.test(t)) throw new HttpError(401, 'ابدأ المحادثة الأول');
+    const chat = await db.get('SELECT id FROM chats WHERE token=?', t);
+    if (!chat) throw new HttpError(404, 'المحادثة غير موجودة');
+    const mid = int(b.id, 0);
+    const m = await db.get('SELECT id,deleted_at FROM chat_messages WHERE id=? AND chat_id=?', mid, chat.id);
+    if (!m || m.deleted_at) throw new HttpError(404, 'الرسالة غير موجودة');
+    const reactions = await toggleReaction(mid, 'customer', b.emoji);
+    res.json({ ok: true, id: mid, reactions });
   }));
 
   // attachment upload for a chat message (images, PDFs and office files)
@@ -175,7 +214,7 @@ function mount(ctx) {
       await db.run("UPDATE chat_messages SET delivered_at=COALESCE(delivered_at,NOW()), read_at=COALESCE(read_at,NOW()) WHERE chat_id=? AND author='customer' AND read_at IS NULL", cid);
       await db.run('UPDATE chats SET admin_unread=0 WHERE id=?', cid);
     }
-    res.json({ chat: { ...chat, typing: !!Number(chat.typing) }, messages: rows.map(r => ({ ...r, forwarded: !!Number(r.forwarded) })), now: new Date().toISOString() });
+    res.json({ chat: { ...chat, typing: !!Number(chat.typing) }, messages: rows.map(mapMsg), reactions: await reactionsOf(cid), now: new Date().toISOString() });
   }));
 
   app.post('/api/chats/:id/messages', canChat, h(async (req, res) => {
@@ -223,6 +262,16 @@ function mount(ctx) {
     await db.run("UPDATE chat_messages SET deleted_at=NOW(), deleted_by='admin', body='' WHERE id=?", mid);
     await log(req, 'chat_message_delete', 'chat', cid, String(mid));
     res.json({ ok: true });
+  }));
+
+  // the shop reacts to a message (or takes the reaction back)
+  app.post('/api/chats/:id/messages/:mid/react', canChat, h(async (req, res) => {
+    await ready();
+    const cid = id(req.params.id), mid = id(req.params.mid);
+    const m = await db.get('SELECT id,deleted_at FROM chat_messages WHERE id=? AND chat_id=?', mid, cid);
+    if (!m || m.deleted_at) throw new HttpError(404, 'الرسالة غير موجودة');
+    const reactions = await toggleReaction(mid, 'admin', (req.body || {}).emoji);
+    res.json({ ok: true, id: mid, reactions });
   }));
 
   app.post('/api/chats/:id/typing', canChat, h(async (req, res) => {

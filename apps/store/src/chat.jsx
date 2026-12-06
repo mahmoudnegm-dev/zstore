@@ -73,7 +73,33 @@ function EmojiPad({ onPick, ar }) {
   );
 }
 
-function Bubble({ m, mine, q, ar, L, onAct, sel, onSelect }) {
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+// WhatsApp-style reaction chips under a bubble: one reaction per side, tap your own to take it back
+function Reactions({ r, mine, onPick }) {
+  const list = r || {};
+  const groups = {};
+  Object.keys(list).forEach(side => {
+    const e = list[side];
+    if (!e) return;
+    if (!groups[e]) groups[e] = { n: 0, own: false };
+    groups[e].n += 1;
+    if (side === mine) groups[e].own = true;
+  });
+  const entries = Object.keys(groups);
+  if (!entries.length) return null;
+  return (
+    <div className="bubble-reacts">
+      {entries.map(e => (
+        <button type="button" key={e} className={'rx' + (groups[e].own ? ' own' : '')} onClick={ev => { ev.stopPropagation(); onPick(e); }} title={groups[e].own ? 'إزالة التفاعل' : 'تفاعل'}>
+          <span>{e}</span>{groups[e].n > 1 && <b>{groups[e].n}</b>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Bubble({ m, mine, q, ar, L, onAct, onReact, sel, onSelect }) {
   const del = !!m.deleted_at;
   return (
     <div className={'bubble' + (m.pending ? ' pending' : '') + (del ? ' deleted' : '') + (sel ? ' sel' : '')} onClick={() => !del && !m.pending && onSelect(sel ? null : m.id)}>
@@ -85,7 +111,9 @@ function Bubble({ m, mine, q, ar, L, onAct, sel, onSelect }) {
         {!!m.body && <div className="txt">{m.body}</div>}
       </>}
       <div className="meta"><span className="t">{clock(m.created_at, ar)}</span>{mine && <Ticks m={m} />}</div>
+      {!del && <Reactions r={m.reactions} mine="customer" onPick={e => onReact(m, e)} />}
       {sel && <div className="bubble-actions" onClick={e => e.stopPropagation()}>
+        <div className="react-row">{QUICK_REACTIONS.map(e => <button type="button" key={e} className={'react-pick' + (((m.reactions || {}).customer) === e ? ' on' : '')} onClick={() => onReact(m, e)}>{e}</button>)}</div>
         <button type="button" onClick={() => onAct('reply', m)}>{L('رد', 'Reply')}</button>
         <button type="button" onClick={() => onAct('copy', m)}>{L('نسخ', 'Copy')}</button>
         <button type="button" onClick={() => onAct('forward', m)}>{L('إعادة توجيه', 'Forward')}</button>
@@ -149,6 +177,13 @@ export function ChatPage({ settings, account }) {
       idle.current += 1;
       if (idle.current > 20) setPollMs(20000);
       else if (idle.current > 8) setPollMs(8000);
+    }
+    // reactions on older messages arrive on every poll (they are not new messages)
+    if (d.reactions && d.reactions.length) {
+      setMsgs(cur => cur.map(m => {
+        const upd = d.reactions.find(x => String(x.id) === String(m.id));
+        return upd ? { ...m, reactions: upd.reactions } : m;
+      }));
     }
   }, [scrollDown]);
 
@@ -219,6 +254,21 @@ export function ChatPage({ settings, account }) {
       setAtt({ url: r.url, mime: r.mime, kind: r.kind, name: file.name, size: file.size });
       setTimeout(() => inputRef.current && inputRef.current.focus(), 40);
     } catch (x) { setErr(x.message); } finally { setUpBusy(false); }
+  };
+
+  const react = async (m, emoji) => {
+    if (!token || String(m.id).startsWith('tmp')) return;
+    setSel(null);
+    const cur = (m.reactions || {}).customer || '';
+    const next = cur === emoji ? '' : emoji;
+    setMsgs(list => list.map(x => (String(x.id) === String(m.id) ? { ...x, reactions: { ...(x.reactions || {}), customer: next } } : x)));
+    try {
+      const r = await api('/chat/react', { method: 'POST', body: { token, id: m.id, emoji: next } });
+      if (r && r.reactions) setMsgs(list => list.map(x => (String(x.id) === String(m.id) ? { ...x, reactions: r.reactions } : x)));
+    } catch (x) {
+      setErr(x.message);
+      setMsgs(list => list.map(v => (String(v.id) === String(m.id) ? { ...v, reactions: { ...(v.reactions || {}), customer: cur } } : v)));
+    }
   };
 
   const act = async (kind, m) => {
@@ -303,7 +353,7 @@ export function ChatPage({ settings, account }) {
               <React.Fragment key={m.id}>
                 {newDay && <div className="chat-day">{dayLabel(m.created_at, ar)}</div>}
                 <div className={'chat-row ' + (mine ? 'me' : 'them')}>
-                  <Bubble m={m} mine={mine} q={qOf(m)} ar={ar} L={L} onAct={act} sel={String(sel) === String(m.id)} onSelect={setSel} />
+                  <Bubble m={m} mine={mine} q={qOf(m)} ar={ar} L={L} onAct={act} onReact={react} sel={String(sel) === String(m.id)} onSelect={setSel} />
                 </div>
               </React.Fragment>
             );
