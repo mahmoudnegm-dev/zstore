@@ -866,10 +866,16 @@ async function bkRow(n) { if (!BK.test(n || '')) throw bad('اسم نسخة غي
 async function makeBackup(tag) {
   const stamp = new Date().toLocaleString('sv-SE', { timeZone: db.TZ }).replace(' ', '_').replace(/:/g, '-');
   const name = `zstore-${stamp}${tag ? '-' + tag : ''}.json.gz`;
-  const dump = await db.exportAll();
-  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(dump)));
+  let dump = await db.exportAll();
+  let gz = zlib.gzipSync(Buffer.from(JSON.stringify(dump)));
+  // the row limit of the database is 6MB: the uploaded-image blobs can blow past it, so they are
+  // dropped from the snapshot (and named in the response) instead of losing the whole backup
+  if (gz.length > 5.2e6) {
+    dump = await db.exportAll({ skip: ['images'] });
+    gz = zlib.gzipSync(Buffer.from(JSON.stringify(dump)));
+  }
   await db.run('INSERT INTO backups(name,size,data) VALUES(?,?,?)', name, gz.length, gz);
-  return { name, size: gz.length, skipped: dump.skipped || [] };
+  return { name, size: gz.length, skipped: dump.skipped || [], excluded: dump.excluded || [] };
 }
 const listBackups = () => db.all('SELECT name,size,created_at FROM backups ORDER BY id DESC LIMIT 100');
 app.get('/api/backups', P('backup'), async (req, res) => res.json(await listBackups()));
