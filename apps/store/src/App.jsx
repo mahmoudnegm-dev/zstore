@@ -661,11 +661,8 @@ function Category() {
     const used = new Set();
     big.forEach(x => x.list.forEach(p => used.add(p.id)));
     const rest = (d && d !== 'error' ? d.items : []).filter(p => !used.has(p.id));
-    const chunks = [];
-    for (let i = 0; i < rest.length; i += 6) {
-      const part = rest.slice(i, i + 6);
-      if (part.length >= 5) chunks.push({ name: ar ? 'موديلات تانية' : 'More models', list: part, key: 'more-' + i });
-    }
+    // one "more models" block only, so the page never shows the same section title twice
+    const chunks = rest.length >= 5 ? [{ name: ar ? 'موديلات تانية' : 'More models', list: rest, key: 'more' }] : [];
     return [...big, ...chunks];
   }, [series, d, ar]);
   useEffect(() => { if (loc.hash && d && d !== 'error') setTimeout(() => document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }), 120); }, [loc.hash, d]);
