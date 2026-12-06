@@ -596,3 +596,7 @@ footer .cols>div:nth-child(2) h4{grid-column:1/-1}
 .bhero::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(4,8,20,.8),rgba(4,8,20,.42) 58%,rgba(4,8,20,.12))}
 [dir="rtl"] .bhero::after{background:linear-gradient(270deg,rgba(4,8,20,.8),rgba(4,8,20,.42) 58%,rgba(4,8,20,.12))}
 .bhero .shine{z-index:3}
+
+/* hero secondary CTA: the hero is always dark, so this button keeps light text in both themes */
+.btn.ghost.light, :root:not([data-theme="dark"]) .btn.ghost.light{background:rgba(255,255,255,.10);color:#f6f2e7;border-color:rgba(246,242,231,.45)}
+.btn.ghost.light:hover, :root:not([data-theme="dark"]) .btn.ghost.light:hover{background:rgba(255,255,255,.2);color:#fff;border-color:#e6bd45}
