@@ -438,9 +438,13 @@ function PanelItem({ p }) {
   );
 }
 
-function Loader({ s, children, retry }) {
+function SkeletonGrid({ n = 8 }) {
+  return <div className="grid">{Array.from({ length: n }).map((_, i) => <div key={i} className="skel skel-card" style={{ height: 232 }} />)}</div>;
+}
+
+function Loader({ s, children, retry, skel }) {
   const { t } = useLang();
-  return s === null ? <div className="spinner" /> : s === 'error' ? <div className="retry"><p>{t('load_error')}</p>{retry && <button className="btn" onClick={retry}>{t('retry')}</button>}</div> : children;
+  return s === null ? (skel ? <SkeletonGrid /> : <div className="spinner" />) : s === 'error' ? <div className="retry"><p>{t('load_error')}</p>{retry && <button className="btn" onClick={retry}>{t('retry')}</button>}</div> : children;
 }
 
 function Desc({ text }) {
@@ -595,7 +599,7 @@ function Home() {
   useEffect(() => { if (loc.hash && d && d !== 'error') setTimeout(() => document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }), 100); }, [loc.hash, d]);
   const aboutPage = about && about !== 'error' ? (ar ? (PAGES_AR.about || about) : (PAGES_EN.about || about)) : null;
   return (
-    <Loader s={d} retry={retry}>{d && d !== 'error' && <>
+    <Loader s={d} retry={retry} skel>{d && d !== 'error' && <>
       <Hero products={d.newest} />
       <TrustStrip />
       <BrandRow />
@@ -621,7 +625,7 @@ function OffersPage() {
   const { t } = useLang();
   const [d, retry] = useFetch('/home');
   const [deals] = useFetch('/products?limit=60&offers=1');
-  return <Loader s={d} retry={retry}>{d && d !== 'error' && <>
+  return <Loader s={d} retry={retry} skel>{d && d !== 'error' && <>
     <div className="container page-head"><h2 className="title" style={{ marginTop: 20 }}>{t('offers')}</h2></div>
     <div className="container" style={{ paddingBottom: 30 }}><OfferCards offers={d.offers} /></div>
     <div className="container sx"><h2 className="title">{t('deals')}</h2>{deals && deals !== 'error' ? <Carousel label={t('deals')}>{deals.items.map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="spinner" />}</div>
@@ -669,8 +673,8 @@ function Category() {
   return (
     <>
       <BrandHero slug={slug} title={heroOf(slug, cat, t, ar).title} subtitle={heroOf(slug, cat, t, ar).sub} />
-      {blocks.length > 0 && <div className="chips container">{blocks.map(s => <a key={s.key} href={`#${s.key}`} onClick={e => { e.preventDefault(); document.getElementById(s.key)?.scrollIntoView({ behavior: 'smooth' }); }}>{pseries(s.name)}</a>)}</div>}
-      <Loader s={d} retry={retry}>{d && d !== 'error' && <>
+      {blocks.length > 0 && <div className="chips container">{[...new Map(blocks.map(s => [pseries(s.name), s])).values()].map(s => <a key={s.key} href={`#${s.key}`} onClick={e => { e.preventDefault(); document.getElementById(s.key)?.scrollIntoView({ behavior: 'smooth' }); }}>{pseries(s.name)}</a>)}</div>}
+      <Loader s={d} retry={retry} skel>{d && d !== 'error' && <>
         <div className="container">
           <div className="series-head"><h2>{t('all_products')}</h2></div>
           {d.items.length ? <Carousel label={t('all_products')}>{d.items.map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="card" style={{ padding: 40, textAlign: 'center' }}>{t('no_products_cat')}</div>}
@@ -733,7 +737,7 @@ function Products() {
           <span className="muted">{data ? t('n_products', { n: data.total }) : '...'}</span>
           <select className="input" style={{ width: 200 }} value={get('sort')} onChange={e => set('sort', e.target.value)}><option value="">{t('sort_featured')}</option><option value="newest">{t('sort_newest')}</option><option value="price_asc">{t('sort_price_asc')}</option><option value="price_desc">{t('sort_price_desc')}</option></select>
         </div>
-        <Loader s={data}>{data && (data.items.length ? <div className="grid">{data.items.map(p => <ProductCard key={p.id} p={p} />)}</div> : <div className="card" style={{ padding: 40, textAlign: 'center' }}>{t('no_results')}</div>)}</Loader>
+        <Loader s={data} skel>{data && (data.items.length ? <div className="grid">{data.items.map(p => <ProductCard key={p.id} p={p} />)}</div> : <div className="card" style={{ padding: 40, textAlign: 'center' }}>{t('no_results')}</div>)}</Loader>
         {data && data.total > 24 && <div className="pager"><button className="btn ghost" disabled={offset === 0} onClick={() => { const n = new URLSearchParams(sp); n.set('offset', Math.max(offset - 24, 0)); setSp(n); }}>{t('prev')}</button><button className="btn ghost" disabled={offset + 24 >= data.total} onClick={() => { const n = new URLSearchParams(sp); n.set('offset', offset + 24); setSp(n); }}>{t('next')}</button></div>}
       </section>
     </div>
