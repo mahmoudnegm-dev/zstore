@@ -982,7 +982,7 @@ async function custAttach(req, _res, next) {
     next();
   } catch (e) { next(e); }
 }
-const custOut = a => ({ id: a.id, name: a.name, phone: a.phone, address: a.address || '' });
+const custOut = a => ({ id: a.id, name: a.name, phone: a.phone, address: a.address || '', email: a.email || '', photo: a.photo || '' });
 // every storefront account is mirrored into the admin's customers list (matched by phone, never duplicated)
 async function ensureCustomer(a) {
   const cur = await db.get('SELECT customer_id FROM accounts WHERE id=?', a.id);
@@ -1021,11 +1021,17 @@ pub.get('/account/me', noStore, custAttach, h(async (req, res) => {
 }));
 pub.put('/account/me', noStore, custAttach, limit(30, 3600e3), h(async (req, res) => {
   if (!req.customer) throw new HttpError(401, 'سجّل الدخول أولاً');
-  const b = req.body || {}, name = b.name === undefined ? req.customer.name : str(b.name, 100), address = b.address === undefined ? req.customer.address : (str(b.address, 300) || null);
+  const b = req.body || {};
+  const name = b.name === undefined ? req.customer.name : str(b.name, 100);
+  const address = b.address === undefined ? req.customer.address : (str(b.address, 300) || null);
+  const email = b.email === undefined ? (req.customer.email || null) : (str(b.email, 160) || null);
+  const photo = b.photo === undefined ? (req.customer.photo || null) : (b.photo === null || b.photo === '' ? null : String(b.photo));
   if (!name || name.length < 2) throw bad('الاسم مطلوب');
-  await db.run('UPDATE accounts SET name=?, address=? WHERE id=?', name, address, req.customer.id);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw bad('البريد الإلكتروني غير صحيح');
+  if (photo && (!/^data:image\/(png|jpe?g|webp);base64,/.test(photo) || photo.length > 400000)) throw bad('الصورة كبيرة أو غير مدعومة');
+  await db.run('UPDATE accounts SET name=?, address=?, email=?, photo=? WHERE id=?', name, address, email, photo, req.customer.id);
   try { const cid = await ensureCustomer({ ...req.customer, name, address }); await db.run('UPDATE customers SET name=?, address=? WHERE id=?', name, address, cid); } catch (e) { console.error('customer sync', e.message); }
-  res.json({ account: custOut({ ...req.customer, name, address }) });
+  res.json({ account: custOut({ ...req.customer, name, address, email, photo }) });
 }));
 pub.post('/orders', noStore, custAttach, limit(8, 3600e3), h(async (req, res) => {
   // the store UI asks customers to sign in first; the API still accepts a guest order so a partial deploy can never break ordering
@@ -1144,6 +1150,8 @@ async function bootstrap() {
   try { await db.run('ALTER TABLE accounts ADD COLUMN customer_id INT NULL'); } catch (_) {}
   try { for (const a of await db.all('SELECT id,name,phone,address FROM accounts WHERE customer_id IS NULL')) await ensureCustomer(a); } catch (e) { console.error('account backfill', e.message); }
   try { await db.run('ALTER TABLE devices ADD COLUMN auto TINYINT NOT NULL DEFAULT 0'); } catch (_) {}
+  try { await db.run('ALTER TABLE accounts ADD COLUMN email VARCHAR(160) NULL'); } catch (_) {}
+  try { await db.run('ALTER TABLE accounts ADD COLUMN photo MEDIUMTEXT NULL'); } catch (_) {}
   try { await db.run('ALTER TABLE orders ADD COLUMN account_id INT NULL'); } catch (_) {}
   try { await db.run('ALTER TABLE orders ADD INDEX ix_orders_account(account_id)'); } catch (_) {}
   if (await db.get("SELECT 1 FROM settings WHERE k='bootstrapped'")) { await auth.loadSecret(); return; } // fast path after the first run

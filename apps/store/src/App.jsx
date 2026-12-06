@@ -324,9 +324,9 @@ function Header() {
           <button className="btn ghost sm search-btn" onClick={() => setSOpen(o => !o)} aria-label={t('search')} aria-expanded={sOpen}><Icon n={sOpen ? 'x' : 'search'} size={18} /></button>
           <ThemeToggle />
           <LangToggle />
-          <Link to="/account" className="btn ghost cart-btn" aria-label={ar ? 'حسابي' : 'My account'} title={ar ? 'حسابي' : 'My account'}><Icon n="users" /></Link>
+          <Link to="/account" className="btn ghost acct-btn" aria-label={ar ? 'حسابي' : 'My account'} title={ar ? 'حسابي' : 'My account'}><Icon n="users" size={18} /><span className="lbl">{ar ? 'حسابي' : 'Account'}</span></Link>
           <Link to="/cart" className="btn ghost cart-btn" aria-label={t('cart')}><Icon n="cart" />{cart.count > 0 && <span className="count">{cart.count}</span>}</Link>
-          {wa && <a className="btn sm ord-now" href={wa} target="_blank" rel="noreferrer">{t('order_now')}</a>}
+          <Link className="btn sm ord-now" to="/chat">{t('order_now')}</Link>
         </div>
       </div>
       {sOpen && <form className="search-pop" onSubmit={e => { e.preventDefault(); nav(`/products?q=${encodeURIComponent(q)}`); setSOpen(false); }}>
@@ -527,42 +527,13 @@ const BRAND_ART = {
   accessories: { cls: 'a-acc', imgs: ['watch-orange', 'buds-white', 'head-black'] },
   parts: { cls: 'a-acc', imgs: ['prot-1', 'case-clear', 'cable-blue'] },
 };
-const BRAND_VIDEO = {
-  samsung: 'f0_IQ5vQJJk', xiaomi: 'xRxNE_EXybk', honor: 'ycQiKUGCO8c', realme: '0cBHheyjH2Q',
-  vivo: 'ZjBGYV-tees', infinix: 'FAH0ZtCh1ls', tecno: 'XrugE4877gI', huawei: 'WL33lgQGuD4',
-  oneplus: 'kQFFdf955dE', motorola: 'rHw1lFXqP5Q', nothing: 'fovp8nAT9DI', oppo: 'wRYEKkKjOR4',
-};
 function BrandHero({ slug, title, subtitle }) {
   const { t, ar } = useLang();
   const art = BRAND_ART[slug] || BRAND_ART.accessories;
-  const vid = BRAND_VIDEO[slug];
-  const frameRef = useRef(null);
-  const [nonce, setNonce] = useState(0);
-  // YouTube keeps its playlist prev/pause/next buttons on top of the video, so the hero runs without
-  // playlist/loop and we restart the clip ourselves when the player reports the video ended.
-  useEffect(() => {
-    if (!vid) return;
-    const onMsg = e => {
-      if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com$/.test(e.origin)) return;
-      let d = e.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch (_) { return; } }
-      if (d && d.event === 'onStateChange' && d.info === 0) setNonce(n => n + 1);
-    };
-    window.addEventListener('message', onMsg);
-    const t1 = setTimeout(() => { const f = frameRef.current; if (f && f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*'); }, 900);
-    const t2 = setTimeout(() => { const f = frameRef.current; if (f && f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*'); }, 1200);
-    return () => { window.removeEventListener('message', onMsg); clearTimeout(t1); clearTimeout(t2); };
-  }, [vid, nonce]);
   const tagKey = 'hero_' + slug + '_tag';
   const tag = t(tagKey) === tagKey ? ((BRAND_HERO[ar ? 'ar' : 'en'][slug] || {}).tag || '') : t(tagKey);
   return (
     <section className={'bhero ' + art.cls}>
-      {vid
-        ? <div className="bvid" aria-hidden="true" style={{ overflow: 'hidden', pointerEvents: 'none', transform: 'none' }}>
-            <iframe key={nonce} ref={frameRef} src={`https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&mute=1&controls=0&rel=0&showinfo=0&modestbranding=1&playsinline=1&enablejsapi=1&iv_load_policy=3&cc_load_policy=0&disablekb=1&fs=0&origin=${encodeURIComponent(typeof location !== 'undefined' ? location.origin : '')}`} title={title || 'brand video'} tabIndex={-1} allow="autoplay; encrypted-media" style={{ position: 'absolute', top: '50%', left: '50%', width: '177.78vh', height: '56.25vw', minWidth: '100%', minHeight: '100%', transform: 'translate(-50%,-50%)', border: 0, pointerEvents: 'none' }} />
-            <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg,rgba(6,8,20,.82),rgba(6,8,20,.45) 55%,rgba(6,8,20,.25))' }} />
-            <div style={{ position: 'absolute', inset: 0, zIndex: 2, cursor: 'default' }} onMouseDown={e => e.preventDefault()} />
-          </div>
-        : <LazyVideo className="bvid" src={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}.mp4`} poster={`/videos/brand-${BRAND_ART[slug] ? slug : 'accessories'}-poster.jpg`} />}
       <div className="bwrap container">
         <div className="btxt">
           <span className="pill">{tag}</span>
@@ -951,28 +922,61 @@ function AuthBox({ intro }) {
 }
 
 function AccountPage() {
-  const { account, money, settings } = useShop();
+  const { account, money } = useShop();
   const { ar } = useLang();
   const acct = account.acct;
-  const [f, setF] = useState({ name: '', address: '' });
+  const [f, setF] = useState({ name: '', address: '', email: '', photo: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  useEffect(() => { if (acct) setF({ name: acct.name, address: acct.address || '' }); }, [acct]);
-  if (acct === undefined) return <div className="container sx"><div className="spinner" /></div>;
+  const [err, setErr] = useState('');
+  useEffect(() => { if (acct) setF({ name: acct.name || '', address: acct.address || '', email: acct.email || '', photo: acct.photo || '' }); }, [acct]);
+  if (acct === undefined) return <div className="container sx"><div className="skel skel-card" style={{ height: 220 }} /></div>;
   if (!acct) return <div className="container sx" style={{ maxWidth: 460 }}><AuthBox intro={ar ? 'سجّل الدخول لمتابعة طلباتك السابقة.' : 'Sign in to see your previous orders.'} /></div>;
+  const initials = (f.name || acct.name || '?').trim().slice(0, 1);
+  const pick = e => {
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    if (!/^image\//.test(file.type)) { setErr(ar ? 'اختار صورة من جهازك' : 'Pick an image file'); return; }
+    setErr('');
+    const r = new FileReader();
+    r.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const side = 200, sc = Math.min(side / Math.max(img.width, img.height), 1);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * sc)); c.height = Math.max(1, Math.round(img.height * sc));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        setF(v => ({ ...v, photo: c.toDataURL('image/jpeg', 0.82) }));
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(file);
+  };
   const save = async e => {
-    e.preventDefault(); setBusy(true); setMsg('');
-    try { const d = await api('/account/me', { method: 'PUT', body: f }); account.update(d.account); setMsg(ar ? 'تم الحفظ' : 'Saved'); } catch (x) { setMsg(x.message); } finally { setBusy(false); }
+    e.preventDefault(); setBusy(true); setMsg(''); setErr('');
+    try { const d = await api('/account/me', { method: 'PUT', body: f }); account.update(d.account); setMsg(ar ? 'تم حفظ بياناتك' : 'Profile saved'); }
+    catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
   const dt = v => String(v || '').slice(0, 16).replace('T', ' ');
   return (
     <div className="container sx" style={{ display: 'grid', gap: 22, maxWidth: 900 }}>
       <h2 style={{ margin: 0 }}>{ar ? 'حسابي' : 'My account'}</h2>
-      <form className="card form" onSubmit={save}>
+      <form className="card form profile-card" onSubmit={save}>
+        <div className="profile-top">
+          <span className="avatar-lg">{f.photo ? <img src={f.photo} alt="" /> : initials}</span>
+          <div className="profile-actions">
+            <label className="btn ghost sm" style={{ cursor: 'pointer' }}>
+              {ar ? 'تغيير الصورة' : 'Change photo'}
+              <input type="file" accept="image/*" onChange={pick} hidden />
+            </label>
+            {f.photo ? <button type="button" className="btn ghost sm" onClick={() => setF(v => ({ ...v, photo: '' }))}>{ar ? 'إزالة' : 'Remove'}</button> : null}
+          </div>
+        </div>
         <div><label>{ar ? 'الاسم' : 'Name'}</label><input className="input" required maxLength={100} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
+        <div><label>{ar ? 'البريد الإلكتروني' : 'Email'}</label><input className="input" type="email" dir="ltr" maxLength={160} value={f.email} onChange={e => setF({ ...f, email: e.target.value })} placeholder="you@example.com" /></div>
         <div><label>{ar ? 'رقم الهاتف' : 'Phone number'}</label><input className="input" dir="ltr" value={acct.phone} readOnly /></div>
         <div><label>{ar ? 'العنوان' : 'Address'}</label><input className="input" maxLength={300} value={f.address} onChange={e => setF({ ...f, address: e.target.value })} /></div>
-        {msg && <div className="muted" role="status">{msg}</div>}
+        {msg && <div className="okmsg" role="status">{msg}</div>}
+        {err && <div className="err" role="alert">{err}</div>}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn" disabled={busy}>{busy ? '...' : (ar ? 'حفظ' : 'Save')}</button>
           <button type="button" className="btn ghost" onClick={account.logout}>{ar ? 'تسجيل الخروج' : 'Sign out'}</button>

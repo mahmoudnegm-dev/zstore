@@ -139,3 +139,7 @@ table.t td.num,table.t th.num{text-align:end;font-variant-numeric:tabular-nums}
 .chatx-send:hover{filter:brightness(1.08)}
 .chatx-send:disabled{opacity:.5}
 .typingline{color:#06cf9c;font-style:normal;font-weight:700}
+
+/* chat: messages sit at the bottom like WhatsApp */
+.chatx-body{display:flex;flex-direction:column;justify-content:flex-end}
+.chatx-body>*{flex:none}

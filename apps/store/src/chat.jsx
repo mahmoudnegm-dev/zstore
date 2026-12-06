@@ -161,6 +161,7 @@ export function ChatPage({ settings, account }) {
     );
   }
 
+  const hasAccount = !!(account && account.acct);
   const sub = typing ? L('بيكتب...', 'typing...') : (chat.status === 'closed' ? L('المحادثة مغلقة', 'Chat closed') : L('محادثة مباشرة مع المتجر', 'Live chat with the store'));
 
   return (
@@ -203,6 +204,12 @@ export function ChatPage({ settings, account }) {
           <div className="chat-replying">
             <div className="q"><b>{reply.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(reply.body).slice(0, 80)}</span></div>
             <button className="btn ghost sm" onClick={() => setReply(null)} aria-label="x"><Icon n="x" size={13} /></button>
+          </div>
+        )}
+        {!hasAccount && msgs.some(m => m.author === 'customer') && (
+          <div className="chat-suggest">
+            <div className="cs-txt"><b>{L('احتفظ بمحادثتك', 'Keep this chat')}</b><span>{L('اعمل أكونت مجاني وترجع للمحادثة من أي جهاز.', 'Create a free account to keep this chat on any device.')}</span></div>
+            <Link className="btn sm" to="/account">{L('اعمل أكونت', 'Create account')}</Link>
           </div>
         )}
         {err && <div className="chat-err">{err}</div>}
