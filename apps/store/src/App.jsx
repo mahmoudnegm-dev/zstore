@@ -387,10 +387,7 @@ const avifOf = s => {
 };
 function Picture({ src, alt, eager, className, onClick }) {
   const a = avifOf(src);
-  return <picture>
-    {a && <source type="image/avif" srcSet={a} />}
-    <img src={src} alt={alt || ''} className={className} onClick={onClick} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} />
-  </picture>;
+  return <img src={src} alt={alt || ''} className={className} onClick={onClick} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} />;
 }
 // Only the video that is actually on screen loads and plays: one heavy clip at a time, poster first.
 function LazyVideo({ src, poster, className, label }) {
