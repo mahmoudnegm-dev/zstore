@@ -873,7 +873,13 @@ async function makeBackup(tag) {
 }
 const listBackups = () => db.all('SELECT name,size,created_at FROM backups ORDER BY id DESC LIMIT 100');
 app.get('/api/backups', P('backup'), async (req, res) => res.json(await listBackups()));
-app.post('/api/backups', P('backup'), h(async (req, res) => { const b = await makeBackup(req.body.tag ? slugify(req.body.tag).slice(0, 20) : ''); await log(req, 'backup', 'backup', b.name, b.skipped); res.json(b); }));
+app.post('/api/backups', P('backup'), h(async (req, res) => {
+  try {
+    const b = await makeBackup(req.body.tag ? slugify(req.body.tag).slice(0, 20) : '');
+    await log(req, 'backup', 'backup', b.name, b.skipped);
+    res.json(b);
+  } catch (e) { throw new HttpError(500, 'تعذر إنشاء النسخة: ' + (e && e.message ? e.message : 'خطأ')); }
+}));
 app.get('/api/backups/:name/download', P('backup'), async (req, res) => { const r = await bkRow(req.params.name); await log(req, 'backup_download', 'backup', r.name); res.setHeader('Content-Type', 'application/gzip'); res.setHeader('Content-Disposition', `attachment; filename="${r.name}"`); res.end(r.data); });
 app.delete('/api/backups/:name', P('backup'), async (req, res) => { const r = await bkRow(req.params.name); await db.run('DELETE FROM backups WHERE id=?', r.id); await log(req, 'backup_delete', 'backup', r.name); res.json({ ok: true }); });
 function parseDump(buf) { try { return JSON.parse(zlib.gunzipSync(buf).toString()); } catch (_) { throw bad('ملف النسخة غير صالح'); } }

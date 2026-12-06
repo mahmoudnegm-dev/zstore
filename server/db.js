@@ -74,7 +74,7 @@ async function exportAll() {
   for (const t of BACKUP_TABLES) {
     try {
       const rows = await all(`SELECT * FROM \`${t}\``);
-      out.tables[t] = rows.map(r => { const o = {}; for (const [k, v] of Object.entries(r)) o[k] = Buffer.isBuffer(v) ? { $b64: v.toString('base64') } : v; return o; });
+      out.tables[t] = rows.map(r => { const o = {}; for (const [k, v] of Object.entries(r)) o[k] = typeof v === 'bigint' ? Number(v) : Buffer.isBuffer(v) ? { $b64: v.toString('base64') } : v; return o; });
     } catch (e) { out.skipped.push(t + ': ' + e.message); out.tables[t] = []; }
   }
   // the signing secret must never leave the database inside a backup
