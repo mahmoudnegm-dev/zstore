@@ -866,12 +866,14 @@ async function bkRow(n) { if (!BK.test(n || '')) throw bad('اسم نسخة غي
 async function makeBackup(tag) {
   const stamp = new Date().toLocaleString('sv-SE', { timeZone: db.TZ }).replace(' ', '_').replace(/:/g, '-');
   const name = `zstore-${stamp}${tag ? '-' + tag : ''}.json.gz`;
-  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(await db.exportAll())));
-  await db.run('INSERT INTO backups(name,size,data) VALUES(?,?,?)', name, gz.length, gz); return name;
+  const dump = await db.exportAll();
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(dump)));
+  await db.run('INSERT INTO backups(name,size,data) VALUES(?,?,?)', name, gz.length, gz);
+  return { name, size: gz.length, skipped: dump.skipped || [] };
 }
 const listBackups = () => db.all('SELECT name,size,created_at FROM backups ORDER BY id DESC LIMIT 100');
 app.get('/api/backups', P('backup'), async (req, res) => res.json(await listBackups()));
-app.post('/api/backups', P('backup'), async (req, res) => { const n = await makeBackup(req.body.tag ? slugify(req.body.tag).slice(0, 20) : ''); await log(req, 'backup', 'backup', n); res.json({ name: n }); });
+app.post('/api/backups', P('backup'), h(async (req, res) => { const b = await makeBackup(req.body.tag ? slugify(req.body.tag).slice(0, 20) : ''); await log(req, 'backup', 'backup', b.name, b.skipped); res.json(b); }));
 app.get('/api/backups/:name/download', P('backup'), async (req, res) => { const r = await bkRow(req.params.name); await log(req, 'backup_download', 'backup', r.name); res.setHeader('Content-Type', 'application/gzip'); res.setHeader('Content-Disposition', `attachment; filename="${r.name}"`); res.end(r.data); });
 app.delete('/api/backups/:name', P('backup'), async (req, res) => { const r = await bkRow(req.params.name); await db.run('DELETE FROM backups WHERE id=?', r.id); await log(req, 'backup_delete', 'backup', r.name); res.json({ ok: true }); });
 function parseDump(buf) { try { return JSON.parse(zlib.gunzipSync(buf).toString()); } catch (_) { throw bad('ملف النسخة غير صالح'); } }

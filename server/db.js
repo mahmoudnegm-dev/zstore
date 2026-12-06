@@ -70,10 +70,12 @@ function init() {
 // ---- JSON backup / restore (portable: no mysqldump, no disk needed, works on serverless) ----
 const BACKUP_TABLES = ['users', 'branches', 'categories', 'products', 'devices', 'stock_moves', 'customers', 'suppliers', 'sales', 'sale_items', 'purchases', 'purchase_items', 'payments', 'repairs', 'repair_parts', 'accounts', 'orders', 'expenses', 'banners', 'pages', 'messages', 'chats', 'chat_messages', 'settings', 'activity_logs', 'images'];
 async function exportAll() {
-  const out = { format: 'zstore-backup', version: 1, created_at: new Date().toISOString(), tables: {} };
+  const out = { format: 'zstore-backup', version: 1, created_at: new Date().toISOString(), tables: {}, skipped: [] };
   for (const t of BACKUP_TABLES) {
-    const rows = await all(`SELECT * FROM \`${t}\``);
-    out.tables[t] = rows.map(r => { const o = {}; for (const [k, v] of Object.entries(r)) o[k] = Buffer.isBuffer(v) ? { $b64: v.toString('base64') } : v; return o; });
+    try {
+      const rows = await all(`SELECT * FROM \`${t}\``);
+      out.tables[t] = rows.map(r => { const o = {}; for (const [k, v] of Object.entries(r)) o[k] = Buffer.isBuffer(v) ? { $b64: v.toString('base64') } : v; return o; });
+    } catch (e) { out.skipped.push(t + ': ' + e.message); out.tables[t] = []; }
   }
   // the signing secret must never leave the database inside a backup
   out.tables.settings = out.tables.settings.filter(r => r.k !== 'session_secret');
