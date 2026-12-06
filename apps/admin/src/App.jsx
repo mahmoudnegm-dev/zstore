@@ -38,7 +38,7 @@ export default function App() {
   const notify = useCallback((m, err) => { setToast({ m, err }); setTimeout(() => setToast(null), 2600); }, []);
   useEffect(() => { setUnauthorizedHandler(() => setMe(null)); api('/auth/me').then(setMe).catch(() => setMe(null)); }, []);
   if (me === undefined) return <div className="spinner" />;
-  return <Toast.Provider value={notify}>{me ? <Shell me={me} onLogout={() => setMe(null)} /> : <Login onLogin={setMe} />}{toast && <div className={'toast' + (toast.err ? ' err' : '')}>{toast.m}</div>}</Toast.Provider>;
+  return <Toast.Provider value={notify}>{me ? <Shell me={me} onLogout={() => setMe(null)} /> : <Login onLogin={setMe} />}{toast && <div className={'toast' + (toast.err ? ' err' : '')} role="status"><Icon n={toast.err ? 'x' : 'check'} size={15} />{toast.m}</div>}</Toast.Provider>;
 }
 
 function Login({ onLogin }) {
@@ -133,10 +133,12 @@ function Notify() {
         {!d && <div className="empty">...</div>}
         {d && d.orders.map(o => <NavLink key={'o' + o.id} to="/orders" className="npitem" onClick={() => setOpen(false)}>
           <b>طلب جديد {o.code}</b><span>{o.name} · {o.phone}</span><span className="muted">{Number(o.total).toLocaleString('en-US')} ج.م</span></NavLink>).slice(0, 4)}
+        {d && (d.chats || []).map(c => <NavLink key={'c' + c.id} to="/chats" className="npitem" onClick={() => setOpen(false)}>
+          <b>محادثة · {c.name}{c.admin_unread ? ` (${c.admin_unread})` : ''}</b><span>{(c.last_body || 'رسالة جديدة').slice(0, 70)}</span><span className="muted">{c.phone || ''}</span></NavLink>).slice(0, 4)}
         {d && d.messages.map(m => <NavLink key={'m' + m.id} to="/messages" className="npitem" onClick={() => setOpen(false)}>
           <b>رسالة جديدة · {m.name}</b><span>{(m.body || '').slice(0, 70)}</span><span className="muted">{m.phone || ''}</span></NavLink>).slice(0, 4)}
         {d && !total && <div className="empty">لا توجد إشعارات جديدة</div>}
-        <div className="npfoot"><NavLink to="/messages" onClick={() => setOpen(false)}>كل الرسائل</NavLink><NavLink to="/orders" onClick={() => setOpen(false)}>كل الطلبات</NavLink></div>
+        <div className="npfoot"><NavLink to="/chats" onClick={() => setOpen(false)}>المحادثات</NavLink><NavLink to="/messages" onClick={() => setOpen(false)}>الرسائل</NavLink><NavLink to="/orders" onClick={() => setOpen(false)}>الطلبات</NavLink></div>
       </div>}
     </div>
   );

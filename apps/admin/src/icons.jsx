@@ -22,6 +22,10 @@ const P = {
   menu: 'M3 6h18M3 12h18M3 18h18',
   x: 'M18 6L6 18M6 6l12 12',
   send: 'M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z',
+  arrowl: 'M15 18l-6-6 6-6',
+  arrowr: 'M9 18l6-6-6-6',
+  check: 'M20 6L9 17l-5-5',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
   key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zM11.4 11.6L15.5 7.5m0 0l3 3L22 7l-3-3',
 };
 export default function Icon({ n, size = 18 }) {

@@ -6,32 +6,54 @@ const db = require('./db');
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{10,40}$/;
 const body1 = v => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, 2000);
-const who = a => (a === 'admin' ? 'admin' : 'customer');
+const KIND = k => (k === 'image' || k === 'file' || k === 'audio' ? k : 'text');
+const MSG = 'id,author,user_id,body,reply_to,kind,attach_url,attach_name,attach_mime,forwarded,deleted_at,deleted_by,delivered_at,read_at,created_at';
+// Typing freshness is computed in the database: rows hold store-timezone timestamps, and parsing
+// them as UTC in JS kept the "typing..." indicator on for hours.
+const TYPING = col => `(${col} IS NOT NULL AND ${col} > (NOW() - INTERVAL 6 SECOND))`;
+
+// one-time schema upgrade for the richer message model (safe on an existing database)
+let migrating = null;
+function migrate() {
+  if (migrating) return migrating;
+  migrating = (async () => {
+    if (await db.get("SELECT v FROM settings WHERE k='chat_schema_v2'")) return;
+    const stmts = [
+      "ALTER TABLE chat_messages ADD COLUMN kind VARCHAR(12) NOT NULL DEFAULT 'text', ADD COLUMN attach_url VARCHAR(400) NULL, ADD COLUMN attach_name VARCHAR(160) NULL, ADD COLUMN attach_mime VARCHAR(80) NULL, ADD COLUMN forwarded TINYINT NOT NULL DEFAULT 0, ADD COLUMN deleted_at DATETIME NULL, ADD COLUMN deleted_by VARCHAR(10) NULL",
+      'ALTER TABLE chats ADD COLUMN cust_read_at DATETIME NULL',
+    ];
+    for (const s of stmts) { try { await db.run(s); } catch (e) { /* already applied */ } }
+    await db.run("INSERT INTO settings(k,v) VALUES('chat_schema_v2',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+  })().catch(e => { migrating = null; throw e; });
+  return migrating;
+}
 
 function mount(ctx) {
-  const { app, pub, h, P, log, limit, int, id, bad, HttpError, str, UA } = ctx;
+  const { app, pub, h, P, log, limit, int, id, bad, HttpError, str } = ctx;
+  const noStore = (_req, res, next) => { res.setHeader('Cache-Control', 'private, no-store'); next(); };
+  const ready = () => migrate();
 
   // ---------- storefront side ----------
-  const noStore = (_req, res, next) => { res.setHeader('Cache-Control', 'private, no-store'); next(); };
-
   pub.get('/chat', noStore, h(async (req, res) => {
+    await ready();
     const t = String(req.query.token || '');
     if (!TOKEN_RE.test(t)) return res.json({ chat: null, messages: [] });
-    const chat = await db.get('SELECT id,name,phone,account_id,status,admin_typing_at,created_at FROM chats WHERE token=?', t);
+    const chat = await db.get(`SELECT id,name,phone,account_id,status,created_at,${TYPING('admin_typing_at')} admin_typing FROM chats WHERE token=?`, t);
     if (!chat) return res.json({ chat: null, messages: [] });
     const after = Math.max(int(req.query.after, 0), 0);
-    const rows = await db.all('SELECT id,author,body,reply_to,delivered_at,read_at,created_at FROM chat_messages WHERE chat_id=? AND id>? ORDER BY id LIMIT 200', chat.id, after);
+    const rows = await db.all(`SELECT ${MSG} FROM chat_messages WHERE chat_id=? AND id>? ORDER BY id LIMIT 300`, chat.id, after);
     if (rows.length) {
       await db.run("UPDATE chat_messages SET delivered_at=COALESCE(delivered_at,NOW()), read_at=COALESCE(read_at,NOW()) WHERE chat_id=? AND author='admin' AND read_at IS NULL", chat.id);
       await db.run('UPDATE chats SET cust_unread=0 WHERE id=?', chat.id);
     }
     res.json({
-      chat: { id: chat.id, name: chat.name, status: chat.status, admin_typing: !!(chat.admin_typing_at && Date.now() - new Date(String(chat.admin_typing_at).replace(' ', 'T')).getTime() < 6000), created_at: chat.created_at },
-      messages: rows, now: new Date().toISOString(),
+      chat: { id: chat.id, name: chat.name, status: chat.status, admin_typing: !!Number(chat.admin_typing), created_at: chat.created_at },
+      messages: rows.map(r => ({ ...r, forwarded: !!Number(r.forwarded) })), now: new Date().toISOString(),
     });
   }));
 
   pub.post('/chat/start', noStore, limit(30, 3600e3), h(async (req, res) => {
+    await ready();
     const b = req.body || {};
     const name = str(b.name, 80);
     const phone = str(b.phone, 30);
@@ -49,76 +71,167 @@ function mount(ctx) {
       const r = await db.run('INSERT INTO chats(token,name,phone,account_id,status,last_msg_at) VALUES(?,?,?,?,?,NOW())', t, name, phone || null, accountId, 'open');
       chat = await db.get('SELECT * FROM chats WHERE id=?', r.insertId);
     }
-    res.json({ token: t, chat: { id: chat.id, name: chat.name, status: chat.status }, messages: await db.all('SELECT id,author,body,reply_to,delivered_at,read_at,created_at FROM chat_messages WHERE chat_id=? ORDER BY id LIMIT 200', chat.id) });
+    const messages = await db.all(`SELECT ${MSG} FROM chat_messages WHERE chat_id=? ORDER BY id LIMIT 300`, chat.id);
+    res.json({ token: t, chat: { id: chat.id, name: chat.name, status: chat.status }, messages: messages.map(r => ({ ...r, forwarded: !!Number(r.forwarded) })) });
   }));
 
   pub.post('/chat/messages', noStore, limit(120, 600e3), h(async (req, res) => {
-    const t = String((req.body || {}).token || '');
+    await ready();
+    const b = req.body || {};
+    const t = String(b.token || '');
     if (!TOKEN_RE.test(t)) throw new HttpError(401, 'ابدأ المحادثة الأول');
     const chat = await db.get('SELECT * FROM chats WHERE token=?', t);
     if (!chat) throw new HttpError(404, 'المحادثة غير موجودة');
-    const body = body1(req.body.body);
-    if (!body) throw bad('الرسالة فاضية');
+    const body = body1(b.body);
+    const kind = KIND(b.kind);
+    const url = str(b.attach_url, 400);
+    if (!body && !url) throw bad('الرسالة فاضية');
+    if (url && !/^\/(uploads|products|banners)\//.test(url)) throw bad('مرفق غير صالح');
     if (chat.status === 'closed') await db.run("UPDATE chats SET status='open' WHERE id=?", chat.id);
-    const replyTo = req.body.reply_to ? int(req.body.reply_to, 0) || null : null;
-    const r = await db.run('INSERT INTO chat_messages(chat_id,author,body,reply_to) VALUES(?,?,?,?)', chat.id, 'customer', body, replyTo);
-    await db.run('UPDATE chats SET last_msg_at=NOW(), admin_unread=admin_unread+1, updated_at=NOW() WHERE id=?', chat.id);
-    await db.run('INSERT INTO activity_logs(username,action,entity,entity_id,detail,ip) VALUES(?,?,?,?,?,?)', 'store', 'chat_message', 'chat', String(chat.id), body.slice(0, 120), req.ip || null).catch(() => {});
+    const replyTo = b.reply_to ? int(b.reply_to, 0) || null : null;
+    const r = await db.run('INSERT INTO chat_messages(chat_id,author,body,reply_to,kind,attach_url,attach_name,attach_mime,forwarded) VALUES(?,?,?,?,?,?,?,?,?)',
+      chat.id, 'customer', body, replyTo, url ? kind : 'text', url || null, url ? str(b.attach_name, 160) || null : null, url ? str(b.attach_mime, 80) || null : null, b.forwarded ? 1 : 0);
+    await db.run('UPDATE chats SET last_msg_at=NOW(), admin_unread=admin_unread+1, cust_typing_at=NULL, updated_at=NOW() WHERE id=?', chat.id);
+    await db.run('INSERT INTO activity_logs(username,action,entity,entity_id,detail,ip) VALUES(?,?,?,?,?,?)', 'store', 'chat_message', 'chat', String(chat.id), (body || kind).slice(0, 120), req.ip || null).catch(() => {});
     res.json({ ok: true, id: r.insertId });
   }));
 
-  pub.post('/chat/typing', noStore, limit(60, 600e3), h(async (req, res) => {
+  pub.post('/chat/typing', noStore, limit(90, 600e3), h(async (req, res) => {
     const t = String((req.body || {}).token || '');
     if (TOKEN_RE.test(t)) await db.run('UPDATE chats SET cust_typing_at=NOW() WHERE token=?', t);
+    res.json({ ok: true });
+  }));
+
+  // the visitor stopped typing (sent, left the box, or the tab went away)
+  pub.post('/chat/typing/stop', noStore, limit(150, 600e3), h(async (req, res) => {
+    const t = String((req.body || {}).token || '');
+    if (TOKEN_RE.test(t)) await db.run('UPDATE chats SET cust_typing_at=NULL WHERE token=?', t);
+    res.json({ ok: true });
+  }));
+
+  // attachment upload for a chat message (images, PDFs and office files)
+  pub.post('/chat/upload', noStore, limit(40, 600e3), h(async (req, res) => {
+    await ready();
+    const t = String((req.body || {}).token || '');
+    if (!TOKEN_RE.test(t)) throw new HttpError(401, 'ابدأ المحادثة الأول');
+    const chat = await db.get('SELECT id FROM chats WHERE token=?', t);
+    if (!chat) throw new HttpError(404, 'المحادثة غير موجودة');
+    const m = /^data:([a-z0-9.+/-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(String((req.body || {}).data || ''));
+    if (!m) throw bad('ملف غير صالح');
+    const mime = m[1].toLowerCase();
+    const okImage = /^image\/(png|jpe?g|webp|gif|avif)$/.test(mime);
+    const okFile = /^(application\/(pdf|zip|x-zip-compressed|msword|vnd\.openxmlformats-officedocument\.[a-z.]+|vnd\.ms-excel|vnd\.ms-powerpoint)|text\/(plain|csv))$/.test(mime);
+    if (!okImage && !okFile) throw bad('النوع غير مدعوم. صور أو PDF أو Word/Excel أو ZIP');
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length > (okImage ? 3 : 5) * 1024 * 1024) throw bad(okImage ? 'الصورة أكبر من 3MB' : 'الملف أكبر من 5MB');
+    const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'application/pdf': 'pdf', 'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'text/plain': 'txt', 'text/csv': 'csv' })[mime] || (mime.split('/')[1] || 'bin').replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
+    const name = crypto.randomBytes(12).toString('hex') + '.' + ext;
+    await db.run('INSERT INTO images(name,mime,data) VALUES(?,?,?)', name, mime, buf);
+    res.json({ url: '/uploads/' + name, mime, kind: okImage ? 'image' : 'file' });
+  }));
+
+  // the visitor deletes one of their own messages (for everyone)
+  pub.delete('/chat/messages/:id', noStore, limit(60, 600e3), h(async (req, res) => {
+    await ready();
+    const t = String((req.body || {}).token || req.query.token || '');
+    if (!TOKEN_RE.test(t)) throw new HttpError(401, 'ابدأ المحادثة الأول');
+    const chat = await db.get('SELECT id FROM chats WHERE token=?', t);
+    if (!chat) throw new HttpError(404, 'المحادثة غير موجودة');
+    const mid = id(req.params.id);
+    const msg = await db.get('SELECT id,author FROM chat_messages WHERE id=? AND chat_id=?', mid, chat.id);
+    if (!msg) throw new HttpError(404, 'الرسالة غير موجودة');
+    if (msg.author !== 'customer') throw bad('متقدرش تحذف رسالة من المتجر');
+    await db.run("UPDATE chat_messages SET deleted_at=NOW(), deleted_by='customer', body='' WHERE id=?", mid);
     res.json({ ok: true });
   }));
 
   // ---------- admin side ----------
   const canChat = P('orders', 'content');
   app.get('/api/chats', canChat, h(async (req, res) => {
+    await ready();
     // the admin inbox has now received these messages -> show double grey ticks on the storefront
     await db.run("UPDATE chat_messages SET delivered_at=COALESCE(delivered_at,NOW()) WHERE author='customer' AND delivered_at IS NULL").catch(() => {});
     const q = str(req.query.q, 60);
     const w = [], p = [];
     if (q) { w.push('(c.name LIKE ? OR c.phone LIKE ?)'); p.push('%' + q + '%', '%' + q + '%'); }
     if (req.query.unread) w.push('c.admin_unread>0');
-    const rows = await db.all(`SELECT c.id,c.name,c.phone,c.status,c.admin_unread,c.cust_unread,c.last_msg_at,c.created_at,c.cust_typing_at,
+    const rows = await db.all(`SELECT c.id,c.name,c.phone,c.status,c.admin_unread,c.cust_unread,c.last_msg_at,c.created_at,${TYPING('c.cust_typing_at')} typing,
         (SELECT body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) last_body,
+        (SELECT kind FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) last_kind,
         (SELECT author FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) last_author,
         (SELECT COUNT(*) FROM chat_messages m WHERE m.chat_id=c.id) total
       FROM chats c ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY COALESCE(c.last_msg_at,c.created_at) DESC LIMIT 200`, ...p);
-    res.json(rows.map(r => ({ ...r, typing: !!(r.cust_typing_at && Date.now() - new Date(String(r.cust_typing_at).replace(' ', 'T')).getTime() < 6000) })));
+    res.json(rows.map(r => ({ ...r, typing: !!Number(r.typing) })));
   }));
 
   app.get('/api/chats/:id', canChat, h(async (req, res) => {
+    await ready();
     const cid = id(req.params.id);
-    const chat = await db.get('SELECT * FROM chats WHERE id=?', cid);
+    const chat = await db.get(`SELECT *, ${TYPING('cust_typing_at')} typing FROM chats WHERE id=?`, cid);
     if (!chat) throw new HttpError(404, 'المحادثة غير موجودة');
     const after = Math.max(int(req.query.after, 0), 0);
-    const rows = await db.all('SELECT id,author,user_id,body,reply_to,delivered_at,read_at,created_at FROM chat_messages WHERE chat_id=? AND id>? ORDER BY id LIMIT 300', cid, after);
+    const rows = await db.all(`SELECT ${MSG} FROM chat_messages WHERE chat_id=? AND id>? ORDER BY id LIMIT 300`, cid, after);
     if (rows.length) {
       await db.run("UPDATE chat_messages SET delivered_at=COALESCE(delivered_at,NOW()), read_at=COALESCE(read_at,NOW()) WHERE chat_id=? AND author='customer' AND read_at IS NULL", cid);
       await db.run('UPDATE chats SET admin_unread=0 WHERE id=?', cid);
     }
-    const typing = !!(chat.cust_typing_at && Date.now() - new Date(String(chat.cust_typing_at).replace(' ', 'T')).getTime() < 6000);
-    res.json({ chat: { ...chat, typing }, messages: rows, now: new Date().toISOString() });
+    res.json({ chat: { ...chat, typing: !!Number(chat.typing) }, messages: rows.map(r => ({ ...r, forwarded: !!Number(r.forwarded) })), now: new Date().toISOString() });
   }));
 
   app.post('/api/chats/:id/messages', canChat, h(async (req, res) => {
+    await ready();
     const cid = id(req.params.id);
     const chat = await db.get('SELECT * FROM chats WHERE id=?', cid);
     if (!chat) throw new HttpError(404, 'المحادثة غير موجودة');
-    const body = body1(req.body.body);
-    if (!body) throw bad('الرسالة فاضية');
-    const replyTo = req.body.reply_to ? int(req.body.reply_to, 0) || null : null;
-    const r = await db.run('INSERT INTO chat_messages(chat_id,author,user_id,body,reply_to) VALUES(?,?,?,?,?)', cid, 'admin', req.user.id, body, replyTo);
-    await db.run("UPDATE chats SET last_msg_at=NOW(), cust_unread=cust_unread+1, admin_unread=0, status='open', updated_at=NOW() WHERE id=?", cid);
-    await log(req, 'chat_reply', 'chat', cid, { name: chat.name, body: body.slice(0, 120) });
+    const b = req.body || {};
+    const body = body1(b.body);
+    const url = str(b.attach_url, 400);
+    if (!body && !url) throw bad('الرسالة فاضية');
+    if (url && !/^\/(uploads|products|banners)\//.test(url)) throw bad('مرفق غير صالح');
+    const kind = KIND(b.kind);
+    const replyTo = b.reply_to ? int(b.reply_to, 0) || null : null;
+    const r = await db.run('INSERT INTO chat_messages(chat_id,author,user_id,body,reply_to,kind,attach_url,attach_name,attach_mime,forwarded) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      cid, 'admin', req.user.id, body, replyTo, url ? kind : 'text', url || null, url ? str(b.attach_name, 160) || null : null, url ? str(b.attach_mime, 80) || null : null, b.forwarded ? 1 : 0);
+    await db.run("UPDATE chats SET last_msg_at=NOW(), cust_unread=cust_unread+1, admin_unread=0, admin_typing_at=NULL, status='open', updated_at=NOW() WHERE id=?", cid);
+    await log(req, 'chat_reply', 'chat', cid, { name: chat.name, body: (body || kind).slice(0, 120) });
     res.json({ ok: true, id: r.insertId });
+  }));
+
+  // admin forwards a message into another conversation
+  app.post('/api/chats/:id/forward', canChat, h(async (req, res) => {
+    await ready();
+    const from = id(req.params.id);
+    const target = id((req.body || {}).target_id);
+    const mid = id((req.body || {}).message_id);
+    if (!target || !mid) throw bad('اختار المحادثة اللي هتحوّل لها');
+    const m = await db.get('SELECT * FROM chat_messages WHERE id=? AND chat_id=?', mid, from);
+    if (!m) throw new HttpError(404, 'الرسالة غير موجودة');
+    const dest = await db.get('SELECT id,name FROM chats WHERE id=?', target);
+    if (!dest) throw new HttpError(404, 'المحادثة الهدف غير موجودة');
+    const r = await db.run('INSERT INTO chat_messages(chat_id,author,user_id,body,kind,attach_url,attach_name,attach_mime,forwarded) VALUES(?,?,?,?,?,?,?,?,1)',
+      target, 'admin', req.user.id, m.body || '', m.kind || 'text', m.attach_url || null, m.attach_name || null, m.attach_mime || null);
+    await db.run("UPDATE chats SET last_msg_at=NOW(), cust_unread=cust_unread+1, status='open', updated_at=NOW() WHERE id=?", target);
+    await log(req, 'chat_forward', 'chat', target, { from_chat: from, message: mid });
+    res.json({ ok: true, id: r.insertId, chat: dest.name });
+  }));
+
+  app.delete('/api/chats/:id/messages/:mid', canChat, h(async (req, res) => {
+    await ready();
+    const cid = id(req.params.id), mid = id(req.params.mid);
+    const m = await db.get('SELECT id FROM chat_messages WHERE id=? AND chat_id=?', mid, cid);
+    if (!m) throw new HttpError(404, 'الرسالة غير موجودة');
+    await db.run("UPDATE chat_messages SET deleted_at=NOW(), deleted_by='admin', body='' WHERE id=?", mid);
+    await log(req, 'chat_message_delete', 'chat', cid, String(mid));
+    res.json({ ok: true });
   }));
 
   app.post('/api/chats/:id/typing', canChat, h(async (req, res) => {
     await db.run('UPDATE chats SET admin_typing_at=NOW() WHERE id=?', id(req.params.id));
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/chats/:id/typing/stop', canChat, h(async (req, res) => {
+    await db.run('UPDATE chats SET admin_typing_at=NULL WHERE id=?', id(req.params.id));
     res.json({ ok: true });
   }));
 

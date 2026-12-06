@@ -528,16 +528,21 @@ const BRAND_ART = {
   accessories: { cls: 'a-acc', imgs: ['watch-orange', 'buds-white', 'head-black'] },
   parts: { cls: 'a-acc', imgs: ['prot-1', 'case-clear', 'cable-blue'] },
 };
-const HERO_CLIP = { iphone: 'iphone', samsung: 'samsung', xiaomi: 'xiaomi', parts: 'parts' };
+// every brand gets its own clip (downloaded from the brand's own site); no two brands share one
+const HERO_CLIP = {
+  iphone: 'iphone', samsung: 'samsung', xiaomi: 'xiaomi', parts: 'parts', accessories: 'accessories',
+  oppo: 'oppo', vivo: 'vivo', realme: 'realme', honor: 'honor', infinix: 'infinix', tecno: 'tecno',
+  huawei: 'huawei', oneplus: 'oneplus', motorola: 'motorola', nothing: 'nothing',
+};
 function BrandHero({ slug, title, subtitle }) {
   const { t, ar } = useLang();
   const art = BRAND_ART[slug] || BRAND_ART.accessories;
-  const clip = HERO_CLIP[slug] || 'accessories';
+  const clip = HERO_CLIP[slug] || null; // brands with no clip render the art background only
   const tagKey = 'hero_' + slug + '_tag';
   const tag = t(tagKey) === tagKey ? ((BRAND_HERO[ar ? 'ar' : 'en'][slug] || {}).tag || '') : t(tagKey);
   return (
     <section className={'bhero ' + art.cls}>
-      <LazyVideo className="bvid" src={`/videos/brand-${clip}.mp4`} poster={`/videos/brand-${clip}-poster.jpg`} label={title || 'brand video'} />
+      {clip && <LazyVideo className="bvid" src={`/videos/brand-${clip}.mp4`} poster={`/videos/brand-${clip}-poster.jpg`} label={title || 'brand video'} />}
       <div className="bwrap container">
         <div className="btxt">
           <span className="pill">{tag}</span>

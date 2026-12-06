@@ -26,6 +26,7 @@ const dayLabel = (s, ar) => {
   if (dayKey(s) === dayKey(y.toISOString())) return ar ? 'أمس' : 'Yesterday';
   try { return d.toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long' }); } catch (_) { return dayKey(s); }
 };
+const size = n => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 
 // whatsapp-style ticks: one tick = sent, two grey = delivered, two blue = read
 function Ticks({ m }) {
@@ -34,6 +35,15 @@ function Ticks({ m }) {
   if (m.delivered_at) return <span className="tk" title="delivered">✓✓</span>;
   return <span className="tk" title="sent">✓</span>;
 }
+
+const EMOJI = [
+  '😀','😁','😂','🤣','😊','😍','🥰','😘','😎','🤩','🥳','😇','🙂','🙃','😉','😌',
+  '😔','😢','😭','😤','😡','🤬','🤯','😱','😳','🥺','😴','🤔','🤨','😐','😬','🙄',
+  '👍','👎','👌','🙏','👏','💪','🤝','✌️','🤞','👋','🫶','❤️','🧡','💛','💚','💙',
+  '💜','🖤','🤍','💔','💯','🔥','✨','⭐','🎉','🎊','🎁','💰','💳','📱','📦','🚚',
+  '✅','❌','⚠️','❓','❗','🕐','📅','📍','🔧','🛠️','🔋','🔌','🎧','⌚','🖥️','🛡️',
+];
+const EMOJI_GROUPS = { 'وجوه': EMOJI.slice(0, 32), 'إيدين وقلوب': EMOJI.slice(32, 64), 'حاجات': EMOJI.slice(64) };
 
 // polling hook: one request every `ms`, only while the tab is visible
 function usePoll(fn, ms, on) {
@@ -53,6 +63,38 @@ function usePoll(fn, ms, on) {
   }, [ms, on]);
 }
 
+function EmojiPad({ onPick, ar }) {
+  const [g, setG] = useState('وجوه');
+  return (
+    <div className="emoji-pad" role="dialog" aria-label={ar ? 'إيموجي' : 'Emoji'}>
+      <div className="emoji-tabs">{Object.keys(EMOJI_GROUPS).map(k => <button type="button" key={k} className={g === k ? 'on' : ''} onClick={() => setG(k)}>{k}</button>)}</div>
+      <div className="emoji-grid">{EMOJI_GROUPS[g].map(e => <button type="button" key={e} onClick={() => onPick(e)}>{e}</button>)}</div>
+    </div>
+  );
+}
+
+function Bubble({ m, mine, q, ar, L, onAct, sel, onSelect }) {
+  const del = !!m.deleted_at;
+  return (
+    <div className={'bubble' + (m.pending ? ' pending' : '') + (del ? ' deleted' : '') + (sel ? ' sel' : '')} onClick={() => !del && !m.pending && onSelect(sel ? null : m.id)}>
+      {q && <div className="quote"><b>{q.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(q.deleted_at ? L('رسالة محذوفة', 'deleted message') : q.body || (q.kind === 'image' ? L('صورة', 'photo') : L('ملف', 'file'))).slice(0, 120)}</span></div>}
+      {!!m.forwarded && !del && <div className="fwd-tag"><Icon n="arrowr" size={11} /> {L('تمت إعادة توجيهها', 'Forwarded')}</div>}
+      {del ? <div className="txt deleted-txt"><Icon n="x" size={12} /> {L('تم حذف هذه الرسالة', 'This message was deleted')}</div> : <>
+        {m.kind === 'image' && m.attach_url && <a className="chat-img" href={m.attach_url} target="_blank" rel="noreferrer"><img src={m.attach_url} alt={m.attach_name || 'photo'} loading="lazy" /></a>}
+        {m.kind === 'file' && m.attach_url && <a className="chat-file" href={m.attach_url} target="_blank" rel="noreferrer" download><Icon n="file" size={16} /><span><b>{m.attach_name || L('ملف', 'File')}</b><i>{L('اضغط للتحميل', 'Tap to download')}</i></span></a>}
+        {!!m.body && <div className="txt">{m.body}</div>}
+      </>}
+      <div className="meta"><span className="t">{clock(m.created_at, ar)}</span>{mine && <Ticks m={m} />}</div>
+      {sel && <div className="bubble-actions" onClick={e => e.stopPropagation()}>
+        <button type="button" onClick={() => onAct('reply', m)}>{L('رد', 'Reply')}</button>
+        <button type="button" onClick={() => onAct('copy', m)}>{L('نسخ', 'Copy')}</button>
+        <button type="button" onClick={() => onAct('forward', m)}>{L('إعادة توجيه', 'Forward')}</button>
+        {mine && <button type="button" className="danger" onClick={() => onAct('delete', m)}>{L('حذف', 'Delete')}</button>}
+      </div>}
+    </div>
+  );
+}
+
 export function ChatPage({ settings, account }) {
   const { ar } = useLang();
   const L = (a, e) => (ar ? a : e);
@@ -67,10 +109,17 @@ export function ChatPage({ settings, account }) {
   const [name, setName] = useState(() => { try { return localStorage.getItem(TNAME) || ''; } catch (_) { return ''; } });
   const [phone, setPhone] = useState(() => { try { return localStorage.getItem(TPHONE) || ''; } catch (_) { return ''; } });
   const [starting, setStarting] = useState(false);
+  const [emoji, setEmoji] = useState(false);
+  const [sel, setSel] = useState(null);
+  const [att, setAtt] = useState(null);          // {url,mime,kind,name,size}
+  const [upBusy, setUpBusy] = useState(false);
+  const [flash, setFlash] = useState('');
   const lastId = useRef(0);
   const boxRef = useRef(null);
   const stick = useRef(true);
   const typT = useRef(0);
+  const inputRef = useRef(null);
+  const fileRef = useRef(null);
 
   const scrollDown = useCallback((force) => {
     const el = boxRef.current; if (!el) return;
@@ -89,8 +138,9 @@ export function ChatPage({ settings, account }) {
       setMsgs(cur => {
         const seen = new Set(cur.map(m => String(m.id)));
         const add = d.messages.filter(m => !seen.has(String(m.id)));
-        if (!add.length) return cur;
-        return [...cur.filter(m => !String(m.id).startsWith('tmp')), ...add];
+        const next = cur.map(m => { const upd = d.messages.find(x => String(x.id) === String(m.id)); return upd ? { ...m, ...upd } : m; });
+        if (!add.length) return next;
+        return [...next.filter(m => !String(m.id).startsWith('tmp')), ...add];
       });
       lastId.current = Math.max(lastId.current, ...d.messages.map(m => m.id));
       setTimeout(() => scrollDown(false), 40);
@@ -106,6 +156,7 @@ export function ChatPage({ settings, account }) {
 
   useEffect(() => { if (account && account.acct && !name) setName(account.acct.name || ''); }, [account, name]);
   useEffect(() => { if (token) load().catch(() => {}); }, [token, load]);
+  useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(''), 1800); return () => clearTimeout(t); }, [flash]);
 
   const start = async e => {
     e.preventDefault(); setErr(''); setStarting(true);
@@ -118,32 +169,88 @@ export function ChatPage({ settings, account }) {
     } catch (x) { setErr(x.message); } finally { setStarting(false); }
   };
 
-  const send = async e => {
+  const stopTyping = () => { typT.current = 0; if (token) api('/chat/typing/stop', { method: 'POST', body: { token } }).catch(() => {}); };
+
+  const send = async (e, override) => {
     e && e.preventDefault();
-    const body = text.trim(); if (!body || busy) return;
+    const body = (override && override.body !== undefined ? override.body : text).trim();
+    const file = (override && override.att !== undefined ? override.att : att);
+    if ((!body && !file) || busy) return;
     setBusy(true); setErr('');
     const tmpId = 'tmp' + Date.now();
-    const optimistic = { id: tmpId, author: 'customer', body, reply_to: reply ? reply.id : null, created_at: new Date().toISOString(), pending: true };
-    setMsgs(cur => [...cur, optimistic]); setText(''); const rep = reply; setReply(null); bump();
+    const optimistic = {
+      id: tmpId, author: 'customer', body, reply_to: reply ? reply.id : null, created_at: new Date().toISOString(), pending: true,
+      kind: file ? file.kind : 'text', attach_url: file ? file.url : null, attach_name: file ? file.name : null, forwarded: !!(override && override.forwarded),
+    };
+    setMsgs(cur => [...cur, optimistic]); setText(''); setAtt(null); setEmoji(false);
+    const rep = reply; setReply(null); setSel(null); bump();
     stick.current = true;
     setTimeout(() => scrollDown(true), 30);
     try {
-      const r = await api('/chat/messages', { method: 'POST', body: { token, body, reply_to: rep ? rep.id : null } });
+      const r = await api('/chat/messages', { method: 'POST', body: { token, body, reply_to: rep ? rep.id : null, kind: optimistic.kind, attach_url: optimistic.attach_url, attach_name: optimistic.attach_name, attach_mime: file ? file.mime : null, forwarded: optimistic.forwarded } });
       if (r && r.id) {
         lastId.current = Math.max(lastId.current, r.id);
         setMsgs(cur => cur.map(m => (m.id === tmpId ? { ...m, id: r.id, pending: false } : m)));
       }
+      stopTyping();
     } catch (x) {
       setErr(x.message);
       setMsgs(cur => cur.filter(m => m.id !== tmpId));
-      setText(body); setReply(rep);
+      setText(body); if (file) setAtt(file); setReply(rep);
     } finally { setBusy(false); }
   };
 
   const onType = v => {
     setText(v);
     const now = Date.now();
-    if (now - typT.current > 4000 && token) { typT.current = now; bump(); api('/chat/typing', { method: 'POST', body: { token } }).catch(() => {}); }
+    if (now - typT.current > 3500 && token) { typT.current = now; bump(); api('/chat/typing', { method: 'POST', body: { token } }).catch(() => {}); }
+  };
+
+  const pickFile = async e => {
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    e.target.value = '';
+    setErr(''); setUpBusy(true);
+    try {
+      const isImg = /^image\//.test(file.type);
+      if (isImg && file.size > 6 * 1024 * 1024) throw new Error(L('الصورة كبيرة. أقصى حجم 6MB', 'Image too large (max 6MB)'));
+      if (!isImg && file.size > 5 * 1024 * 1024) throw new Error(L('الملف كبير. أقصى حجم 5MB', 'File too large (max 5MB)'));
+      const data = isImg ? await shrink(file) : await readAsDataURL(file);
+      const r = await api('/chat/upload', { method: 'POST', body: { token, data } });
+      setAtt({ url: r.url, mime: r.mime, kind: r.kind, name: file.name, size: file.size });
+      setTimeout(() => inputRef.current && inputRef.current.focus(), 40);
+    } catch (x) { setErr(x.message); } finally { setUpBusy(false); }
+  };
+
+  const act = async (kind, m) => {
+    setSel(null);
+    if (kind === 'reply') { setReply({ id: m.id, body: m.body, author: m.author, kind: m.kind }); inputRef.current && inputRef.current.focus(); return; }
+    if (kind === 'copy') {
+      try { await navigator.clipboard.writeText(m.body || m.attach_url || ''); setFlash(L('تم نسخ الرسالة', 'Copied')); }
+      catch (_) { setErr(L('المتصفح منع النسخ', 'Copy blocked by the browser')); }
+      return;
+    }
+    if (kind === 'forward') {
+      const f = m.kind === 'image' || m.kind === 'file' ? { url: m.attach_url, mime: m.attach_mime, kind: m.kind, name: m.attach_name } : null;
+      await send(null, { body: m.body || '', att: f, forwarded: true });
+      setFlash(L('تمت إعادة توجيه الرسالة', 'Message forwarded'));
+      return;
+    }
+    if (kind === 'delete') {
+      if (!window.confirm(L('حذف الرسالة للطرفين؟', 'Delete this message for everyone?'))) return;
+      try {
+        await api(`/chat/messages/${m.id}`, { method: 'DELETE', body: { token } });
+        setMsgs(cur => cur.map(x => (String(x.id) === String(m.id) ? { ...x, deleted_at: new Date().toISOString(), body: '' } : x)));
+        setFlash(L('تم حذف الرسالة', 'Message deleted'));
+      } catch (x) { setErr(x.message); }
+    }
+  };
+
+  const addEmoji = em => {
+    const el = inputRef.current;
+    const at = el && typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
+    const next = text.slice(0, at) + em + text.slice(at);
+    setText(next);
+    setTimeout(() => { if (el) { el.focus(); el.selectionStart = el.selectionEnd = at + em.length; } }, 0);
   };
 
   const byId = useMemo(() => Object.fromEntries(msgs.map(m => [String(m.id), m])), [msgs]);
@@ -171,6 +278,7 @@ export function ChatPage({ settings, account }) {
 
   const hasAccount = !!(account && account.acct);
   const sub = typing ? L('بيكتب...', 'typing...') : (chat.status === 'closed' ? L('المحادثة مغلقة', 'Chat closed') : L('محادثة مباشرة مع المتجر', 'Live chat with the store'));
+  const canSend = !!(text.trim() || att) && !busy && !upBusy;
 
   return (
     <div className="container chat-wrap">
@@ -180,7 +288,7 @@ export function ChatPage({ settings, account }) {
           <div className="who"><b>{L('فريق Z.STORE', 'Z.STORE team')}</b><span className={typing ? 'on' : ''}>{sub}</span></div>
           <Link to="/" className="btn ghost sm">{L('المتجر', 'Store')}</Link>
         </header>
-        <div className="chat-body" ref={boxRef} onScroll={() => { const el = boxRef.current; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90; }}>
+        <div className="chat-body" ref={boxRef} onClick={() => { if (sel) setSel(null); }} onScroll={() => { const el = boxRef.current; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90; }}>
           {msgs.length === 0 && (
             <div className="chat-empty">
               <span className="chat-avatar sm"><Icon n="chat" size={18} /></span>
@@ -191,27 +299,29 @@ export function ChatPage({ settings, account }) {
             const prev = msgs[i - 1];
             const newDay = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
             const mine = m.author === 'customer';
-            const q = qOf(m);
             return (
               <React.Fragment key={m.id}>
                 {newDay && <div className="chat-day">{dayLabel(m.created_at, ar)}</div>}
                 <div className={'chat-row ' + (mine ? 'me' : 'them')}>
-                  <div className={'bubble' + (m.pending ? ' pending' : '')}>
-                    {q && <div className="quote"><b>{q.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(q.body).slice(0, 120)}</span></div>}
-                    <div className="txt">{m.body}</div>
-                    <div className="meta"><span className="t">{clock(m.created_at, ar)}</span>{mine && <Ticks m={m} />}</div>
-                  </div>
-                  <button className="chat-reply" onClick={() => { setReply({ id: m.id, body: m.body, author: m.author }); }} aria-label={L('رد', 'Reply')} title={L('رد', 'Reply')}><Icon n="arrowl" size={14} /></button>
+                  <Bubble m={m} mine={mine} q={qOf(m)} ar={ar} L={L} onAct={act} sel={String(sel) === String(m.id)} onSelect={setSel} />
                 </div>
               </React.Fragment>
             );
           })}
           {typing && <div className="chat-row them"><div className="bubble typing"><i /><i /><i /></div></div>}
         </div>
+        {flash && <div className="chat-flash">{flash}</div>}
         {reply && (
           <div className="chat-replying">
-            <div className="q"><b>{reply.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(reply.body).slice(0, 80)}</span></div>
+            <div className="q"><b>{reply.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(reply.body || (reply.kind === 'image' ? L('صورة', 'photo') : L('ملف', 'file'))).slice(0, 80)}</span></div>
             <button className="btn ghost sm" onClick={() => setReply(null)} aria-label="x"><Icon n="x" size={13} /></button>
+          </div>
+        )}
+        {att && (
+          <div className="chat-att">
+            {att.kind === 'image' ? <img src={att.url} alt="" /> : <span className="ico"><Icon n="file" size={18} /></span>}
+            <div className="info"><b>{att.name}</b><i>{size(att.size || 0)}</i></div>
+            <button className="btn ghost sm" onClick={() => setAtt(null)} aria-label="x"><Icon n="x" size={13} /></button>
           </div>
         )}
         {!hasAccount && msgs.some(m => m.author === 'customer') && (
@@ -221,13 +331,37 @@ export function ChatPage({ settings, account }) {
           </div>
         )}
         {err && <div className="chat-err">{err}</div>}
+        {emoji && <EmojiPad onPick={addEmoji} ar={ar} />}
         <form className="chat-compose" onSubmit={send}>
-          <input className="input" value={text} onChange={e => onType(e.target.value)} placeholder={L('اكتب رسالة', 'Type a message')} maxLength={2000} aria-label={L('رسالة', 'Message')} />
-          <button className="btn chat-send" disabled={!text.trim() || busy} aria-label={L('إرسال', 'Send')} title={L('إرسال', 'Send')}><Icon n="send" size={18} /></button>
+          <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,application/zip,text/plain,text/csv,.doc,.docx,.xls,.xlsx" onChange={pickFile} />
+          <button type="button" className="chat-tool" onClick={() => fileRef.current && fileRef.current.click()} disabled={upBusy} aria-label={L('إرفاق ملف', 'Attach')} title={L('إرفاق صورة أو ملف', 'Attach photo or file')}>{upBusy ? '…' : <Icon n="file" size={18} />}</button>
+          <button type="button" className={'chat-tool' + (emoji ? ' on' : '')} onClick={() => setEmoji(v => !v)} aria-label={L('إيموجي', 'Emoji')} title={L('إيموجي', 'Emoji')}>🙂</button>
+          <input ref={inputRef} className="input" value={text} onChange={e => onType(e.target.value)} onBlur={stopTyping} placeholder={L('اكتب رسالة', 'Type a message')} maxLength={2000} aria-label={L('رسالة', 'Message')} />
+          <button className="btn chat-send" disabled={!canSend} aria-label={L('إرسال', 'Send')} title={L('إرسال', 'Send')}><Icon n="send" size={18} /></button>
         </form>
       </div>
     </div>
   );
+}
+
+function readAsDataURL(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('تعذر قراءة الملف')); r.readAsDataURL(file); });
+}
+// keep chat photos small enough for the upload endpoint (max 3MB after encoding)
+function shrink(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const img = new Image(); const u = URL.createObjectURL(file);
+    img.onload = () => {
+      let s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      const draw = () => { c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.85); };
+      let out = draw();
+      while (out.length > 3 * 1024 * 1024 * 1.37 && s > 0.25) { s *= 0.8; out = draw(); }
+      URL.revokeObjectURL(u); res(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('تعذر قراءة الصورة')); };
+    img.src = u;
+  });
 }
 
 export function ChatFab() {
