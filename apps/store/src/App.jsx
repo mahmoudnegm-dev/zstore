@@ -5,6 +5,7 @@ import { api, money as fmtMoney } from './api.js';
 import { LangProvider, useLang, usePageTitle, CAT_EN, SERIES_EN, COLOR_AR, NAME_EN, STR_EN, PAGES_EN, PAGES_AR, specKeyEn, specValEn } from './i18n.jsx';
 import { VIDEOS } from './videos.jsx';
 import { ChatPage, ChatFab } from './chat.jsx';
+import { useSeo, breadcrumbs, productLd } from './seo.js';
 
 // --- perf: cache the boot payload and prefetch /home in parallel ---
 const BOOT_KEY = 'zs_boot_v1';
@@ -229,7 +230,6 @@ function Shop() {
     fetch('/api/public/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
       body: JSON.stringify({ path: pathname, product_id: pid, sid, lang: document.documentElement.lang, device: window.innerWidth < 760 ? 'mobile' : 'desktop' }) }).catch(() => {});
   }, [pathname]);
-  useEffect(() => { document.title = 'Z.STORE | ' + (ar ? (settings?.tagline || 'متجر الموبايلات والإلكترونيات') : (STR_EN[settings?.tagline] || 'Mobile & Electronics Store')); }, [settings, ar]);
   const value = useMemo(() => ({
     settings: settings || {}, cats, cart: cartUI, notify, account,
     money: n => fmtMoney(n, ar ? (settings?.currency || 'ج.م') : 'EGP'),
@@ -608,6 +608,11 @@ function LocationMap({ settings }) {
 function Home() {
   const { settings } = useShop();
   const { t, ar } = useLang();
+  useSeo({
+    path: '/',
+    title: ar ? 'Z.STORE | موبايلات أصلية بضمان وصيانة — كفر الزيات ومدينة نصر' : 'Z.STORE | Genuine phones, warranty and repair in Egypt',
+    description: ar ? 'متجر Z.STORE: موبايلات أصلية بضمان رسمي وإكسسوارات وصيانة داخل الفرع. فرعان في كفر الزيات ومدينة نصر، فحص ضمان برقم IMEI، وتوصيل لكل المحافظات.' : 'Z.STORE sells genuine phones with a real warranty, accessories and in-branch repair. Two branches in Kafr El-Zayat and Nasr City, IMEI warranty check and delivery across Egypt.',
+  });
   const [d, retry] = useFetch('/home');
   const [all] = useFetch('/products?limit=60');
   const [about] = useFetch('/pages/about');
@@ -638,11 +643,16 @@ function Home() {
 }
 
 function OffersPage() {
-  const { t } = useLang();
+  const { t, ar } = useLang();
+  useSeo({
+    path: '/offers',
+    title: ar ? 'العروض والتخفيضات | Z.STORE' : 'Offers and deals | Z.STORE',
+    description: ar ? 'أقوى عروض Z.STORE على الموبايلات والإكسسوارات: أسعار مخفّضة وضمان رسمي على كل جهاز.' : 'The best Z.STORE deals on phones and accessories, with a genuine warranty on every device.',
+  });
   const [d, retry] = useFetch('/home');
   const [deals] = useFetch('/products?limit=60&offers=1');
   return <Loader s={d} retry={retry} skel>{d && d !== 'error' && <>
-    <div className="container page-head"><h2 className="title" style={{ marginTop: 20 }}>{t('offers')}</h2></div>
+    <div className="container page-head"><h1 className="title" style={{ marginTop: 20 }}>{t('offers')}</h1></div>
     <div className="container" style={{ paddingBottom: 30 }}><OfferCards offers={d.offers} /></div>
     <div className="container sx"><h2 className="title">{t('deals')}</h2>{deals && deals !== 'error' ? <Carousel label={t('deals')}>{deals.items.map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="spinner" />}</div>
   </>}</Loader>;
@@ -651,9 +661,14 @@ function OffersPage() {
 function ContactPage() {
   const { settings, tr } = useShop();
   const { t, ar } = useLang();
+  useSeo({
+    path: '/contact',
+    title: ar ? 'تواصل معنا | Z.STORE' : 'Contact us | Z.STORE',
+    description: ar ? 'عناوين فرعي Z.STORE في كفر الزيات ومدينة نصر، أرقام التواصل، مواعيد العمل، ونموذج مراسلة مباشر.' : 'Z.STORE branch addresses in Kafr El-Zayat and Nasr City, phone numbers, opening hours and a direct message form.',
+  });
   const wa = waLink(settings, t('wa_hi'));
   return <div className="container sx">
-    <h2 className="title">{t('contact_title')}</h2>
+    <h1 className="title">{t('contact_title')}</h1>
     <ContactForm />
     <div style={{ textAlign: 'center', marginTop: 28, display: 'flex', gap: 18, justifyContent: 'center', flexWrap: 'wrap' }}>
       {settings.phone && <span><Icon n="call" size={15} /> <bdi>{settings.phone}</bdi></span>}{settings.address && <span><Icon n="pin" size={15} /> {tr(settings.address)}</span>}{settings.hours && <span><Icon n="clock" size={15} /> {tr(settings.hours)}</span>}
@@ -669,6 +684,13 @@ function Category() {
   const { cats, pseries } = useShop();
   const { t, ar } = useLang();
   const cat = cats.find(c => c.slug === slug);
+  const catName = cat ? (ar ? cat.name : (CAT_EN[cat.slug] || cat.name)) : slug;
+  useSeo({
+    path: '/c/' + slug,
+    title: cat ? `${catName} | Z.STORE` : (ar ? 'قسم غير موجود | Z.STORE' : 'Category not found | Z.STORE'),
+    description: ar ? `كل أجهزة ${catName} المتاحة في Z.STORE بأسعارها وضمانها الرسمي، مع المواصفات وصور الألوان.` : `Every ${catName} device at Z.STORE with prices, specs, colour photos and a genuine warranty.`,
+    jsonLd: cat ? breadcrumbs([{ name: ar ? 'الرئيسية' : 'Home', path: '/' }, { name: catName, path: '/c/' + slug }]) : undefined,
+  });
   const [d, retry] = useFetch('/products?limit=60&category=' + encodeURIComponent(slug));
   const loc = useLocation();
   const series = useMemo(() => d && d !== 'error' ? groupSeries(d.items, slug) : [], [d, slug]);
@@ -706,10 +728,15 @@ function Category() {
 function Brands() {
   const { cats } = useShop();
   const { t, ar } = useLang();
+  useSeo({
+    path: '/brands',
+    title: ar ? 'البراندات | Z.STORE' : 'Brands | Z.STORE',
+    description: ar ? 'تصفح الموبايلات حسب البراند في Z.STORE: iPhone وسامسونج وشاومي وأوبو وريلمي وأكثر، بضمان رسمي.' : 'Browse phones by brand at Z.STORE: iPhone, Samsung, Xiaomi, Oppo, realme and more, all with a genuine warranty.',
+  });
   const phoneBrands = cats.filter(c => !PHONE_EXCLUDE.includes(c.slug) && (c.count || 0) > 0);
   return (
     <div className="container sx">
-      <div className="series-head"><h2>{t('brands_title')}</h2></div>
+      <div className="series-head"><h1 className="page-h1">{t('brands_title')}</h1></div>
       <p className="muted" style={{ marginBottom: 18 }}>{t('brands_sub')}</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 14 }}>
         {phoneBrands.map(c => (
@@ -725,7 +752,12 @@ function Brands() {
 
 function Products() {
   const { cats, pcat } = useShop();
-  const { t } = useLang();
+  const { t, ar } = useLang();
+  useSeo({
+    path: '/products',
+    title: ar ? 'كل المنتجات | Z.STORE' : 'All products | Z.STORE',
+    description: ar ? 'تصفح كل الموبايلات والإكسسوارات المتاحة في Z.STORE مع الأسعار والمواصفات والضمان. فلتر بالبراند أو الحالة أو السعر.' : 'Browse every phone and accessory at Z.STORE with prices, specs and warranty. Filter by brand, condition and price.',
+  });
   const [sp, setSp] = useSearchParams();
   const [data, setData] = useState(null);
   const get = k => sp.get(k) || '';
@@ -735,6 +767,7 @@ function Products() {
   const offset = Number(get('offset') || 0);
   return (
     <div className="container shop-layout">
+      <h1 className="sr-only">{ar ? 'كل المنتجات' : 'All products'}</h1>
       <aside className="card filters">
         <div><label>{t('f_search')}</label><input className="input" defaultValue={get('q')} key={get('q')} onKeyDown={e => e.key === 'Enter' && set('q', e.target.value)} placeholder={t('f_search_ph')} /></div>
         <div><label>{t('f_cat')}</label><select className="input" value={get('category')} onChange={e => set('category', e.target.value)}><option value="">{t('all')}</option>{cats.map(c => <option key={c.id} value={c.slug}>{pcat(c)}</option>)}</select></div>
@@ -784,6 +817,19 @@ function Product() {
     return () => clearInterval(tm);
   }, [reel, colorKey]);
   useEffect(() => { setImg(0); }, [color]);
+  const pTitle = p ? (ar ? p.name : (NAME_EN[p.name] || p.name)) : '';
+  useSeo({
+    path: '/product/' + id,
+    title: p ? `${pTitle} — ${money(p.price)} | Z.STORE` : (ar ? 'منتج | Z.STORE' : 'Product | Z.STORE'),
+    description: p ? (ar ? p.description : (p.description_en || p.description)) : undefined,
+    image: p ? p.image : undefined,
+    type: 'product',
+    jsonLd: p ? [productLd(p, pTitle), breadcrumbs([
+      { name: ar ? 'الرئيسية' : 'Home', path: '/' },
+      { name: ar ? 'كل المنتجات' : 'All products', path: '/products' },
+      { name: pTitle, path: '/product/' + p.id },
+    ])] : undefined,
+  });
   if (err) return <div className="container sx"><h2>{err}</h2><Link className="btn" to="/products">{t('browse')}</Link></div>;
   if (!p) return <div className="spinner" />;
   if (!p.id) return <div className="container sx"><h2>{t('not_found')}</h2><Link className="btn" to="/products">{t('browse')}</Link></div>;
@@ -839,6 +885,7 @@ function Product() {
 function Cart() {
   const { settings, cart, money, pname, pcolor, account } = useShop();
   const { t, ar } = useLang();
+  useSeo({ path: '/cart', title: ar ? 'السلة | Z.STORE' : 'Cart | Z.STORE', description: ar ? 'سلة مشترياتك في Z.STORE.' : 'Your Z.STORE cart.', noindex: true });
   const [f, setF] = useState({ name: '', phone: '', address: '', note: '', payment_method: '', delivery: 'home', branch: '' });
   const acct = account.acct;
   useEffect(() => { if (acct) setF(x => ({ ...x, name: x.name || acct.name, phone: x.phone || acct.phone, address: x.address || acct.address || '' })); }, [acct]);
@@ -941,6 +988,7 @@ function AuthBox({ intro }) {
 function AccountPage() {
   const { account, money, notify } = useShop();
   const { ar } = useLang();
+  useSeo({ path: '/account', title: ar ? 'حسابي | Z.STORE' : 'My account | Z.STORE', description: ar ? 'حسابك في Z.STORE وطلباتك السابقة.' : 'Your Z.STORE account and previous orders.', noindex: true });
   const acct = account.acct;
   const [f, setF] = useState({ name: '', address: '', email: '', photo: '' });
   const [busy, setBusy] = useState(false);
@@ -1023,6 +1071,13 @@ function AccountPage() {
 function Page() {
   const { slug } = useParams();
   const { ar } = useLang();
+  const metaPage = (ar ? PAGES_AR[slug] : PAGES_EN[slug]) || {};
+  const cmsPage = p && p.title ? p : null;
+  useSeo({
+    path: '/page/' + slug,
+    title: (cmsPage ? cmsPage.title : metaPage.title) ? ((cmsPage ? cmsPage.title : metaPage.title) + ' | Z.STORE') : 'Z.STORE',
+    description: cmsPage ? cmsPage.content : metaPage.content,
+  });
   const [p, setP] = useState(null);
   const [err, setErr] = useState('');
   useEffect(() => { setP(null); setErr(''); api('/pages/' + slug).then(setP).catch(e => setErr(e.message)); }, [slug]);
@@ -1034,6 +1089,11 @@ function Page() {
 function Repair() {
   const { settings, tr, notify } = useShop();
   const { t, ar } = useLang();
+  useSeo({
+    path: '/repair',
+    title: ar ? 'خدمة الصيانة | Z.STORE' : 'Repair service | Z.STORE',
+    description: ar ? 'صيانة موبايلات داخل الفرع على إيد متخصصين، مع تتبع حالة الجهاز بكود الصيانة ورقم الهاتف.' : 'In-branch phone repair by specialists, with live status tracking by repair code and phone number.',
+  });
   const [tq, setTq] = useState({ code: '', phone: '' });
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
@@ -1043,7 +1103,7 @@ function Repair() {
   const send = async e => { e.preventDefault(); setErr(''); try { const r = await api('/repairs/request', { method: 'POST', body: f }); setSent(r.code); notify(ar ? 'تم استلام طلب الصيانة' : 'Repair request received'); } catch (x) { setErr(x.message); notify(x.message, 'err'); } };
   return (
     <div className="container sx">
-      <h2>{t('repair_title')}</h2><p className="muted">{tr(settings.repair_info)}</p>
+      <h1 className="page-h1">{t('repair_title')}</h1><p className="muted">{tr(settings.repair_info)}</p>
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))' }}>
         <form className="card form" onSubmit={track}><h3 style={{ margin: 0 }}>{t('track_title')}</h3>
           <input className="input" placeholder={ar ? 'رقم الخدمة (SVC-000123) أو IMEI' : 'Service number (SVC-000123) or IMEI'} dir="ltr" value={tq.code} onChange={e => setTq({ ...tq, code: e.target.value })} required />
@@ -1068,14 +1128,19 @@ function Repair() {
 
 function Warranty() {
   const { settings, tr, notify } = useShop();
-  const { t } = useLang();
+  const { t, ar } = useLang();
+  useSeo({
+    path: '/warranty',
+    title: ar ? 'فحص الضمان برقم IMEI | Z.STORE' : 'IMEI warranty check | Z.STORE',
+    description: ar ? 'اعرف حالة ضمان جهازك في ثواني: اكتب رقم IMEI وشوف تاريخ البيع ومدة الضمان المتبقية.' : 'Check your device warranty in seconds: enter the IMEI to see the sale date and the warranty remaining.',
+  });
   const [imei, setImei] = useState('');
   const [r, setR] = useState(null);
   const [err, setErr] = useState('');
   const check = async e => { e.preventDefault(); setErr(''); setR(null); try { const d = await api('/warranty/check', { method: 'POST', body: { imei } }); setR(d); notify(d && d.active ? (ar ? 'الضمان ساري' : 'Warranty is active') : (ar ? 'الضمان منتهي' : 'Warranty expired')); } catch (x) { setErr(x.message); notify(x.message, 'err'); } };
   return (
     <div className="container sx" style={{ maxWidth: 640 }}>
-      <h2>{t('warranty_title')}</h2><p className="prose muted">{tr(settings.warranty_policy)}</p>
+      <h1 className="page-h1">{t('warranty_title')}</h1><p className="prose muted">{tr(settings.warranty_policy)}</p>
       <form className="card form" onSubmit={check}><input className="input" dir="ltr" inputMode="numeric" maxLength={17} placeholder={t('imei_ph')} value={imei} onChange={e => setImei(e.target.value.replace(/\D/g, '').slice(0, 17))} required /><button className="btn">{t('check')}</button>
         {err && <div className="err">{err}</div>}
         {r && <div className="card wres" style={{ padding: 14 }}>

@@ -1005,6 +1005,30 @@ pub.get('/products/:id', h(async (req, res) => {
 }));
 pub.get('/pages/:slug', h(async (req, res) => { const p = await db.get('SELECT slug,title,content FROM pages WHERE slug=? AND active=1', String(req.params.slug)); if (!p) throw new HttpError(404, 'الصفحة غير موجودة'); res.json(p); }));
 pub.get('/pages', async (req, res) => res.json(await db.all('SELECT slug,title FROM pages WHERE active=1 ORDER BY id')));
+// SEO: one sitemap with every public page and product, each with its ar/en alternates.
+pub.get('/sitemap.xml', async (req, res) => {
+  const base = 'https://zstore-wine.vercel.app', urls = [];
+  const add = (path, pri, freq) => urls.push({ path, pri, freq });
+  add('/', '1.0', 'daily'); add('/products', '0.9', 'daily'); add('/offers', '0.8', 'weekly');
+  add('/brands', '0.6', 'weekly'); add('/repair', '0.6', 'monthly'); add('/warranty', '0.6', 'monthly'); add('/contact', '0.6', 'monthly');
+  try {
+    for (const c of await db.all('SELECT slug FROM categories ORDER BY id')) add('/c/' + c.slug, '0.7', 'weekly');
+    for (const g of await db.all('SELECT slug FROM pages WHERE active=1 ORDER BY id')) add('/page/' + g.slug, '0.5', 'monthly');
+    for (const r of await db.all('SELECT id FROM products WHERE active=1 ORDER BY id')) add('/product/' + r.id, '0.6', 'weekly');
+  } catch (e) { console.error('sitemap', e.message); }
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const body = urls.map(u => {
+    const loc = esc(base + u.path), en = esc(base + u.path + '?lang=en');
+    return '  <url>\n    <loc>' + loc + '</loc>\n' +
+      '    <xhtml:link rel="alternate" hreflang="ar" href="' + loc + '"/>\n' +
+      '    <xhtml:link rel="alternate" hreflang="en" href="' + en + '"/>\n' +
+      '    <xhtml:link rel="alternate" hreflang="x-default" href="' + loc + '"/>\n' +
+      '    <changefreq>' + u.freq + '</changefreq>\n    <priority>' + u.pri + '</priority>\n  </url>';
+  }).join('\n');
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+  res.send('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' + body + '\n</urlset>');
+});
 // ---------- customer accounts (storefront) ----------
 const CUST_COOKIE = 'zs_cust', CUST_TTL = 30 * 24 * 3600e3;
 const normPhone = v => { let d = String(v || '').replace(/[^\d+]/g, ''); if (d.startsWith('+')) d = d.slice(1); if (d.startsWith('0020')) d = d.slice(4); if (d.startsWith('20') && d.length === 12) d = '0' + d.slice(2); return d; };

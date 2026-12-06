@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Icon from './icons.jsx';
 import { api } from './api.js';
 import { useLang } from './i18n.jsx';
+import { useSeo } from './seo.js';
 
 const TKEY = 'zs_chat_token';
 const TNAME = 'zs_chat_name';
@@ -125,6 +126,7 @@ function Bubble({ m, mine, q, ar, L, onAct, onReact, sel, onSelect }) {
 
 export function ChatPage({ settings, account }) {
   const { ar } = useLang();
+  useSeo({ path: '/chat', title: ar ? 'المحادثة المباشرة | Z.STORE' : 'Live chat | Z.STORE', description: ar ? 'كلّم فريق Z.STORE مباشرة.' : 'Chat with the Z.STORE team.', noindex: true });
   const L = (a, e) => (ar ? a : e);
   const [token, setToken] = useState(readTok);
   const [chat, setChat] = useState(null);
