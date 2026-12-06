@@ -674,3 +674,15 @@ footer .cols>div:nth-child(2) h4{grid-column:1/-1}
 .hero2-txt{animation:hptxt .8s cubic-bezier(.16,.84,.28,1) both}
 @keyframes hptxt{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.toastx,.hero2-art .hp,.hero2-art:before,.hero2-txt{animation:none!important}}
+
+/* tablet/small: give the hero art its own room so it never crowds the headline */
+@media(max-width:820px){
+  .hero2-in{gap:14px}
+  .hero2-art{height:clamp(240px,42vw,330px);margin-bottom:4px}
+  .hero2-art .hp{padding:10px;border-radius:18px}
+  .hp0{width:42%;height:82%;inset-inline-start:29%;top:6%}
+  .hp1{width:31%;height:58%;top:24%}
+  .hp2{width:31%;height:58%;top:12%}
+  .hero2 .eyebrow{font-size:.72rem}
+  .hero2 h1{font-size:clamp(1.55rem,5.6vw,2.3rem)}
+}
