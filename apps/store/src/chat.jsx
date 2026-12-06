@@ -77,6 +77,9 @@ export function ChatPage({ settings, account }) {
     if (force || stick.current) el.scrollTop = el.scrollHeight;
   }, []);
 
+  const [pollMs, setPollMs] = useState(3000);
+  const idle = useRef(0);
+  const bump = useCallback(() => { idle.current = 0; setPollMs(3000); }, []);
   const load = useCallback(async () => {
     const t = readTok(); if (!t) return;
     const d = await api(`/chat?token=${encodeURIComponent(t)}&after=${lastId.current}`);
@@ -91,10 +94,15 @@ export function ChatPage({ settings, account }) {
       });
       lastId.current = Math.max(lastId.current, ...d.messages.map(m => m.id));
       setTimeout(() => scrollDown(false), 40);
+      idle.current = 0; setPollMs(3000);
+    } else {
+      idle.current += 1;
+      if (idle.current > 20) setPollMs(20000);
+      else if (idle.current > 8) setPollMs(8000);
     }
   }, [scrollDown]);
 
-  usePoll(load, 3000, !!token);
+  usePoll(load, pollMs, !!token);
 
   useEffect(() => { if (account && account.acct && !name) setName(account.acct.name || ''); }, [account, name]);
   useEffect(() => { if (token) load().catch(() => {}); }, [token, load]);
@@ -116,7 +124,7 @@ export function ChatPage({ settings, account }) {
     setBusy(true); setErr('');
     const tmpId = 'tmp' + Date.now();
     const optimistic = { id: tmpId, author: 'customer', body, reply_to: reply ? reply.id : null, created_at: new Date().toISOString(), pending: true };
-    setMsgs(cur => [...cur, optimistic]); setText(''); const rep = reply; setReply(null);
+    setMsgs(cur => [...cur, optimistic]); setText(''); const rep = reply; setReply(null); bump();
     stick.current = true;
     setTimeout(() => scrollDown(true), 30);
     try {
@@ -135,7 +143,7 @@ export function ChatPage({ settings, account }) {
   const onType = v => {
     setText(v);
     const now = Date.now();
-    if (now - typT.current > 4000 && token) { typT.current = now; api('/chat/typing', { method: 'POST', body: { token } }).catch(() => {}); }
+    if (now - typT.current > 4000 && token) { typT.current = now; bump(); api('/chat/typing', { method: 'POST', body: { token } }).catch(() => {}); }
   };
 
   const byId = useMemo(() => Object.fromEntries(msgs.map(m => [String(m.id), m])), [msgs]);

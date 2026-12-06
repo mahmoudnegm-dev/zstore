@@ -28,6 +28,9 @@ export function Chats() {
   const [text, setText] = useState('');
   const [reply, setReply] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [pollMs, setPollMs] = useState(3000);
+  const idle = useRef(0);
+  const bump = useCallback(() => { idle.current = 0; setPollMs(3000); }, []);
   const lastId = useRef(0);
   const boxRef = useRef(null);
   const stick = useRef(true);
@@ -50,6 +53,11 @@ export function Chats() {
       if (d.messages.length) {
         lastId.current = Math.max(lastId.current, ...d.messages.map(m => m.id));
         setTimeout(() => { const el = boxRef.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, 40);
+        idle.current = 0; setPollMs(3000);
+      } else {
+        idle.current += 1;
+        if (idle.current > 20) setPollMs(20000);
+        else if (idle.current > 8) setPollMs(8000);
       }
     } catch (e) { toast(e.message, true); }
   }, [toast]);
@@ -69,13 +77,13 @@ export function Chats() {
         }
         await loadList();
       }
-      t = setTimeout(tick, 3000);
+      t = setTimeout(tick, pollMs);
     };
     t = setTimeout(tick, 400);
     const onVis = () => { if (!document.hidden) { clearTimeout(t); tick(); } };
     document.addEventListener('visibilitychange', onVis);
     return () => { stop = true; clearTimeout(t); document.removeEventListener('visibilitychange', onVis); };
-  }, [openId, loadChat, loadList]);
+  }, [openId, loadChat, loadList, pollMs]);
 
   const send = async e => {
     e && e.preventDefault();
@@ -84,7 +92,7 @@ export function Chats() {
     const tmpId = 'tmp' + Date.now();
     const optimistic = { id: tmpId, author: 'admin', body, reply_to: reply ? reply.id : null, created_at: new Date().toISOString(), pending: true };
     setMsgs(cur => [...cur, optimistic]);
-    setText(''); const rep = reply; setReply(null); stick.current = true;
+    setText(''); const rep = reply; setReply(null); stick.current = true; bump();
     setTimeout(() => { const el = boxRef.current; if (el) el.scrollTop = el.scrollHeight; }, 30);
     try {
       const r = await api(`/chats/${openId}/messages`, { method: 'POST', body: { body, reply_to: rep ? rep.id : null } });
@@ -105,7 +113,7 @@ export function Chats() {
   const onType = v => {
     setText(v);
     const now = Date.now();
-    if (openId && now - typT.current > 4000) { typT.current = now; api(`/chats/${openId}/typing`, { method: 'POST', body: {} }).catch(() => {}); }
+    if (openId && now - typT.current > 4000) { typT.current = now; bump(); api(`/chats/${openId}/typing`, { method: 'POST', body: {} }).catch(() => {}); }
   };
   const byId = useMemo(() => Object.fromEntries(msgs.map(m => [String(m.id), m])), [msgs]);
   const unread = (list || []).reduce((s, c) => s + Number(c.admin_unread || 0), 0);

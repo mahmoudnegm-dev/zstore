@@ -593,3 +593,7 @@ footer .cols>div:nth-child(2) h4{grid-column:1/-1}
 .chat-suggest .cs-txt{display:grid;line-height:1.35;font-size:.84rem}
 .chat-suggest .cs-txt b{font-size:.9rem}
 .chat-suggest .cs-txt span{color:var(--muted)}
+/* hero video scrim (keeps the copy readable, no controls or overlays) */
+.bhero::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(4,8,20,.8),rgba(4,8,20,.42) 58%,rgba(4,8,20,.12))}
+[dir="rtl"] .bhero::after{background:linear-gradient(270deg,rgba(4,8,20,.8),rgba(4,8,20,.42) 58%,rgba(4,8,20,.12))}
+.bhero .shine{z-index:3}

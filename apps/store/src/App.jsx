@@ -524,13 +524,16 @@ const BRAND_ART = {
   accessories: { cls: 'a-acc', imgs: ['watch-orange', 'buds-white', 'head-black'] },
   parts: { cls: 'a-acc', imgs: ['prot-1', 'case-clear', 'cable-blue'] },
 };
+const HERO_CLIP = { iphone: 'iphone', samsung: 'samsung', xiaomi: 'xiaomi', parts: 'parts' };
 function BrandHero({ slug, title, subtitle }) {
   const { t, ar } = useLang();
   const art = BRAND_ART[slug] || BRAND_ART.accessories;
+  const clip = HERO_CLIP[slug] || 'accessories';
   const tagKey = 'hero_' + slug + '_tag';
   const tag = t(tagKey) === tagKey ? ((BRAND_HERO[ar ? 'ar' : 'en'][slug] || {}).tag || '') : t(tagKey);
   return (
     <section className={'bhero ' + art.cls}>
+      <LazyVideo className="bvid" src={`/videos/brand-${clip}.mp4`} poster={`/videos/brand-${clip}-poster.jpg`} label={title || 'brand video'} />
       <div className="bwrap container">
         <div className="btxt">
           <span className="pill">{tag}</span>
