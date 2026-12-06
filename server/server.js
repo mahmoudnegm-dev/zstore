@@ -97,7 +97,7 @@ app.post('/api/auth/login', limit(30, 15 * 60e3), h(async (req, res) => {
   await log({ user: u, ip: req.ip }, 'login', 'user', u.id);
   res.json(me(u));
 }));
-function me(u) { return { id: u.id, username: u.username, name: u.name, role: u.role, role_label: auth.ROLE_LABELS[u.role], perms: auth.PERMS[u.role] || [] }; }
+function me(u) { return { id: u.id, username: u.username, name: u.name, role: u.role, role_label: auth.ROLE_LABELS[u.role], branch_id: u.branch_id == null ? null : Number(u.branch_id), perms: auth.PERMS[u.role] || [] }; }
 app.post('/api/auth/logout', h(async (req, res) => { await log(req, 'logout', 'user', req.user && req.user.id); auth.clear(res); res.json({ ok: true }); }));
 app.get('/api/auth/me', requireAuth, async (req, res) => res.json(me(req.user)));
 app.post('/api/auth/password', requireAuth, h(async (req, res) => {
@@ -234,7 +234,7 @@ crud('pages', 'pages', 'content', ['slug', 'title', 'content', 'active'], {
   prepare: (b, cur) => ({ slug: b.slug ? slugify(b.slug) : (cur ? undefined : slugify(b.title)), title: str(b.title, 150), content: b.content === undefined ? undefined : String(b.content).slice(0, 50000), active: b.active === undefined ? undefined : (b.active ? 1 : 0) }),
 });
 crud('branches', 'branches', 'settings', ['name', 'address', 'phone', 'map_url', 'hours', 'active'], {
-  order: 'id', required: ['name'],
+  order: 'id', required: ['name'], viewPerm: ['settings', 'sales', 'inventory', 'reports'],
   prepare: b => ({ name: str(b.name, 100), address: str(b.address, 250), phone: str(b.phone, 30), map_url: str(b.map_url, 500), hours: str(b.hours, 150), active: b.active === undefined ? undefined : (b.active ? 1 : 0) }),
 });
 
@@ -429,8 +429,11 @@ async function createSale(b, user) {
     if (customer_id && !await db.get('SELECT 1 FROM customers WHERE id=?', customer_id)) throw bad('العميل غير موجود');
     if (paid < total && !customer_id) throw bad('البيع بالأجل يتطلب اختيار عميل');
     const cogs = lines.reduce((s, l) => s + l.cost * l.qty, 0);
+    let branch_id = b.branch_id ? int(b.branch_id) : (user.branch_id || null);
+    if (branch_id && !await db.get('SELECT 1 FROM branches WHERE id=?', branch_id)) throw bad('الفرع غير موجود');
+    if (!branch_id) branch_id = (await db.get("SELECT id FROM branches WHERE active=1 ORDER BY id LIMIT 1"))?.id || null;
     const r = await db.run('INSERT INTO sales(customer_id,subtotal,discount,total,paid,cogs,method,note,order_id,branch_id,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      customer_id, subtotal, discount, total, paid, cogs, str(b.method, 40) || 'cash', str(b.note, 300), b.order_id ? int(b.order_id) : null, user.branch_id || null, user.id);
+      customer_id, subtotal, discount, total, paid, cogs, str(b.method, 40) || 'cash', str(b.note, 300), b.order_id ? int(b.order_id) : null, branch_id, user.id);
     const sid = r.insertId, inv = 'INV-' + String(sid).padStart(6, '0');
     await db.run('UPDATE sales SET invoice_no=? WHERE id=?', inv, sid);
     for (const l of lines) {
@@ -459,7 +462,7 @@ app.get('/api/sales', P('sales', 'reports'), async (req, res) => {
   res.json(rows.map(r => { if (!cost) delete r.cogs; return r; }));
 });
 app.get('/api/sales/:id', P('sales', 'reports'), h(async (req, res) => {
-  const s = await db.get('SELECT s.*, c.name customer_name, c.phone customer_phone, u.name user_name FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id WHERE s.id=?', id(req.params.id));
+  const s = await db.get('SELECT s.*, c.name customer_name, c.phone customer_phone, u.name user_name, b.name branch_name, b.address branch_address, b.phone branch_phone FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id LEFT JOIN branches b ON b.id=s.branch_id WHERE s.id=?', id(req.params.id));
   if (!s) throw new HttpError(404, 'غير موجود');
   const items = await db.all('SELECT * FROM sale_items WHERE sale_id=?', s.id);
   const rets = await db.all('SELECT id, invoice_no, total, reason, created_at FROM sale_returns WHERE sale_id=? ORDER BY id', s.id);

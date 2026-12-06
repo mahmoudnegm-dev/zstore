@@ -188,7 +188,7 @@ function Shop() {
   const { lang, ar, t } = useLang();
   const [settings, setSettings] = useState(null);
   const [cats, setCats] = useState([]);
-  const [toast, setToast] = useState('');
+  const [toasts, setToasts] = useState([]);
   const [boot, setBoot] = useState('loading');
   const cart = useCart();
   const { pathname: path0 } = useLocation();
@@ -199,7 +199,7 @@ function Shop() {
     acct, orders, refresh: refreshAcct,
     login: a => { setAcct(a); try { localStorage.setItem('zs_acct', '1'); } catch (_) {} refreshAcct(); },
     update: a => setAcct(a),
-    logout: () => api('/account/logout', { method: 'POST', body: {} }).catch(() => {}).finally(() => { setAcct(null); setOrders([]); try { localStorage.removeItem('zs_acct'); } catch (_) {} }),
+    logout: () => api('/account/logout', { method: 'POST', body: {} }).catch(() => {}).finally(() => { setAcct(null); setOrders([]); try { localStorage.removeItem('zs_acct'); } catch (_) {} notify(ar ? 'تم تسجيل الخروج' : 'Signed out'); }),
   }), [acct, orders, refreshAcct]);
   const load = useCallback(() => {
     const cached = readBoot();
@@ -210,7 +210,16 @@ function Shop() {
       .catch(() => setBoot(b => (b === 'ok' ? 'ok' : 'error')));
   }, []);
   useEffect(load, [load]);
-  const notify = useCallback(m => { setToast(m); setTimeout(() => setToast(''), 2200); }, []);
+  const notify = useCallback((m, kind) => {
+    const id = Math.random().toString(36).slice(2);
+    setToasts(list => [...list.slice(-2), { id, m, kind: kind || 'ok' }]);
+    setTimeout(() => setToasts(list => list.filter(x => x.id !== id)), 3400);
+  }, []);
+  const cartUI = {
+    ...cart,
+    add: (p, qty, color, storage, image) => { cart.add(p, qty, color, storage, image); notify((ar ? 'تمت الإضافة للسلة · ' : 'Added to cart · ') + ((!ar && NAME_EN[p.name]) || p.name)); },
+    setQty: (it, qty) => { cart.setQty(it, qty); if (qty <= 0) notify(ar ? 'تم حذف المنتج من السلة' : 'Removed from cart'); },
+  };
   const { pathname } = useLocation();
   useEffect(() => { if (!window.location.hash) window.scrollTo(0, 0); }, [pathname]);
   useEffect(() => { let flag = false; try { flag = !!localStorage.getItem('zs_acct'); } catch (_) {} if (flag || /^\/(cart|account)/.test(pathname)) refreshAcct(); }, [pathname, refreshAcct]);
@@ -222,7 +231,7 @@ function Shop() {
   }, [pathname]);
   useEffect(() => { document.title = 'Z.STORE | ' + (ar ? (settings?.tagline || 'متجر الموبايلات والإلكترونيات') : (STR_EN[settings?.tagline] || 'Mobile & Electronics Store')); }, [settings, ar]);
   const value = useMemo(() => ({
-    settings: settings || {}, cats, cart, notify, account,
+    settings: settings || {}, cats, cart: cartUI, notify, account,
     money: n => fmtMoney(n, ar ? (settings?.currency || 'ج.م') : 'EGP'),
     tr: s => (!ar && s && STR_EN[s]) || s,
     pname: p => (!ar && NAME_EN[p.name]) || p.name,
@@ -256,7 +265,7 @@ function Shop() {
       </main>
       <Footer />
       <ChatFab />
-      {toast && <div className="toast">{toast}</div>}
+      {toasts.length > 0 && <div className="toasts" aria-live="polite" role="status">{toasts.map(x => <div key={x.id} className={'toastx ' + x.kind}><span className="toastx-i"><Icon n={x.kind === 'err' ? 'x' : 'check'} size={15} /></span><span className="toastx-t">{x.m}</span></div>)}</div>}
       <span style={{ display: 'none' }}>{lang}</span>
     </Ctx.Provider>
   );
@@ -571,11 +580,12 @@ function OfferCards({ offers }) {
 
 function ContactForm() {
   const { t } = useLang();
+  const { notify } = useShop();
   const [f, setF] = useState({ name: '', email: '', body: '' });
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const send = async e => { e.preventDefault(); setBusy(true); setErr(''); try { await api('/contact', { method: 'POST', body: { name: f.name, body: f.body + (f.email ? `\nEmail: ${f.email}` : '') } }); setSent(true); } catch (x) { setErr(x.message); } finally { setBusy(false); } };
+  const send = async e => { e.preventDefault(); setBusy(true); setErr(''); try { await api('/contact', { method: 'POST', body: { name: f.name, body: f.body + (f.email ? `\nEmail: ${f.email}` : '') } }); setSent(true); notify(t('msg_sent')); } catch (x) { setErr(x.message); notify(x.message, 'err'); } finally { setBusy(false); } };
   if (sent) return <div className="contactbox" style={{ textAlign: 'center' }}><div style={{ color: '#10c785' }}><Icon n="check" size={44} /></div><b>{t('msg_sent')}</b><span className="muted">{t('msg_sent_sub')}</span></div>;
   return (
     <form className="contactbox" onSubmit={send}>
@@ -807,7 +817,7 @@ function Product() {
           {p.storages.length > 0 && <><b>{t('storage')}</b><div className="opt">{p.storages.map(c => <button key={c} className={c === storage ? 'on' : ''} onClick={() => setStorage(c)}>{c}</button>)}</div></>}
           <div className="pactions">
             <div className="qty"><button onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button onClick={() => setQty(Math.min(Math.max(p.stock, 1), qty + 1))}>+</button></div>
-            <button className="btn" disabled={!p.in_stock} onClick={() => { cart.add(p, qty, color, storage, cimgs[color] || p.image); notify(t('added_toast')); }}>{t('add_to_cart')}</button>
+            <button className="btn" disabled={!p.in_stock} onClick={() => { cart.add(p, qty, color, storage, cimgs[color] || p.image); }}>{t('add_to_cart')}</button>
             <button className="btn ghost" disabled={!p.in_stock} onClick={() => { cart.add(p, qty, color, storage, cimgs[color] || p.image); nav('/cart'); }}>{t('buy_now')}</button>
             {waLink(settings, msg) && <a className="btn ghost" href={waLink(settings, msg)} target="_blank" rel="noreferrer">{t('order_wa')}</a>}
           </div>
@@ -839,8 +849,8 @@ function Cart() {
       const o = await api('/orders', { method: 'POST', body: { ...f, items: cart.items.map(i => ({ product_id: i.id, qty: i.qty, color: i.color, storage: i.storage })) } });
       const where = f.delivery === 'pickup' ? ((ar ? 'الاستلام: من الفرع ' : 'Pickup: ') + f.branch) : ((ar ? 'التوصيل إلى: ' : 'Delivery to: ') + f.address);
       setDone({ ...o, text: `${t('order_received')} ${o.code}\n${t('name')}: ${f.name}\n${t('phone')}: ${f.phone}\n${where}\n` + o.items.map(i => `- ${i.name}${i.color ? ' ' + i.color : ''}${i.storage ? ' ' + i.storage : ''} × ${i.qty}`).join('\n') + `\n${t('total')}: ${money(o.total)}` });
-      cart.clear(); account.refresh();
-    } catch (x) { setErr(x.message); if (/401|سجّل الدخول/.test(x.message)) account.refresh(); } finally { setBusy(false); }
+      cart.clear(); account.refresh(); notify(ar ? 'تم إرسال طلبك بنجاح' : 'Order placed successfully');
+    } catch (x) { setErr(x.message); notify(x.message, 'err'); if (/401|سجّل الدخول/.test(x.message)) account.refresh(); } finally { setBusy(false); }
   };
   if (done) return (
     <div className="container sx card" style={{ padding: 30, textAlign: 'center' }}>
@@ -897,7 +907,7 @@ function Cart() {
 const ORDER_ST = { pending: ['قيد المراجعة', 'Pending', 'warn'], confirmed: ['مؤكد', 'Confirmed', ''], completed: ['مكتمل', 'Completed', 'ok'], cancelled: ['ملغي', 'Cancelled', 'bad'] };
 
 function AuthBox({ intro }) {
-  const { account } = useShop();
+  const { account, notify } = useShop();
   const { ar } = useLang();
   const [mode, setMode] = useState('register');
   const [f, setF] = useState({ name: '', phone: '', password: '', address: '' });
@@ -908,8 +918,8 @@ function AuthBox({ intro }) {
     e.preventDefault(); setBusy(true); setErr('');
     try {
       const d = await api('/account/' + mode, { method: 'POST', body: reg ? f : { phone: f.phone, password: f.password } });
-      account.login(d.account);
-    } catch (x) { setErr(x.message); } finally { setBusy(false); }
+      account.login(d.account); notify(reg ? (ar ? 'تم إنشاء حسابك' : 'Account created') : (ar ? 'تم تسجيل الدخول' : 'Signed in'));
+    } catch (x) { setErr(x.message); notify(x.message, 'err'); } finally { setBusy(false); }
   };
   return (
     <form className="card form" onSubmit={submit}>
@@ -927,7 +937,7 @@ function AuthBox({ intro }) {
 }
 
 function AccountPage() {
-  const { account, money } = useShop();
+  const { account, money, notify } = useShop();
   const { ar } = useLang();
   const acct = account.acct;
   const [f, setF] = useState({ name: '', address: '', email: '', photo: '' });
@@ -958,8 +968,8 @@ function AccountPage() {
   };
   const save = async e => {
     e.preventDefault(); setBusy(true); setMsg(''); setErr('');
-    try { const d = await api('/account/me', { method: 'PUT', body: f }); account.update(d.account); setMsg(ar ? 'تم حفظ بياناتك' : 'Profile saved'); }
-    catch (x) { setErr(x.message); } finally { setBusy(false); }
+    try { const d = await api('/account/me', { method: 'PUT', body: f }); account.update(d.account); setMsg(ar ? 'تم حفظ بياناتك' : 'Profile saved'); notify(ar ? 'تم حفظ بياناتك' : 'Profile saved'); }
+    catch (x) { setErr(x.message); notify(x.message, 'err'); } finally { setBusy(false); }
   };
   const dt = v => String(v || '').slice(0, 16).replace('T', ' ');
   return (
@@ -1020,15 +1030,15 @@ function Page() {
 }
 
 function Repair() {
-  const { settings, tr } = useShop();
+  const { settings, tr, notify } = useShop();
   const { t, ar } = useLang();
   const [tq, setTq] = useState({ code: '', phone: '' });
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
   const [f, setF] = useState({ name: '', phone: '', device: '', issue: '', imei: '' });
   const [sent, setSent] = useState(null);
-  const track = async e => { e.preventDefault(); setErr(''); setRes(null); try { setRes(await api('/repairs/track', { method: 'POST', body: tq })); } catch (x) { setErr(x.message); } };
-  const send = async e => { e.preventDefault(); setErr(''); try { const r = await api('/repairs/request', { method: 'POST', body: f }); setSent(r.code); } catch (x) { setErr(x.message); } };
+  const track = async e => { e.preventDefault(); setErr(''); setRes(null); try { setRes(await api('/repairs/track', { method: 'POST', body: tq })); notify(ar ? 'تم جلب حالة الجهاز' : 'Device status loaded'); } catch (x) { setErr(x.message); notify(x.message, 'err'); } };
+  const send = async e => { e.preventDefault(); setErr(''); try { const r = await api('/repairs/request', { method: 'POST', body: f }); setSent(r.code); notify(ar ? 'تم استلام طلب الصيانة' : 'Repair request received'); } catch (x) { setErr(x.message); notify(x.message, 'err'); } };
   return (
     <div className="container sx">
       <h2>{t('repair_title')}</h2><p className="muted">{tr(settings.repair_info)}</p>
@@ -1055,12 +1065,12 @@ function Repair() {
 }
 
 function Warranty() {
-  const { settings, tr } = useShop();
+  const { settings, tr, notify } = useShop();
   const { t } = useLang();
   const [imei, setImei] = useState('');
   const [r, setR] = useState(null);
   const [err, setErr] = useState('');
-  const check = async e => { e.preventDefault(); setErr(''); setR(null); try { setR(await api('/warranty/check', { method: 'POST', body: { imei } })); } catch (x) { setErr(x.message); } };
+  const check = async e => { e.preventDefault(); setErr(''); setR(null); try { const d = await api('/warranty/check', { method: 'POST', body: { imei } }); setR(d); notify(d && d.active ? (ar ? 'الضمان ساري' : 'Warranty is active') : (ar ? 'الضمان منتهي' : 'Warranty expired')); } catch (x) { setErr(x.message); notify(x.message, 'err'); } };
   return (
     <div className="container sx" style={{ maxWidth: 640 }}>
       <h2>{t('warranty_title')}</h2><p className="prose muted">{tr(settings.warranty_policy)}</p>

@@ -292,6 +292,7 @@ async function sync(ctx) {
   await v12(ctx);
   await v13(ctx);
   await v14(ctx);
+  await v15(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
@@ -331,9 +332,22 @@ async function sync(ctx) {
     ['returns', 'الاستبدال والاسترجاع', 'يمكنك استبدال أو استرجاع المنتج خلال 14 يوماً من الاستلام بشرط أن يكون بحالته الأصلية وبالكرتونة والملحقات.\nالأجهزة التي تم تفعيلها تخضع لفحص فني قبل الاستبدال.\nللاستفسار تواصل معنا عبر واتساب أو الهاتف.'],
   ];
   for (const [slug, title, content] of pages) await db.run('INSERT INTO pages(slug,title,content,active) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE title=VALUES(title), content=VALUES(content), active=1', slug, title, content);
-  await db.run("UPDATE settings SET v=? WHERE k='address'", 'دلجمون، المنوفية، مصر');
-  await db.run("UPDATE branches SET address=?, name=? WHERE id=(SELECT id FROM (SELECT MIN(id) id FROM branches) t)", 'دلجمون، المنوفية', 'الفرع الرئيسي');
+  await db.run("UPDATE settings SET v=? WHERE k='address'", 'فرعان: كفر الزيات – الغربية · مدينة نصر – القاهرة');
   await db.run("INSERT INTO settings(k,v) VALUES('catalog_v2',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
 }
+// Two real branches: Kafr El-Zayat (Gharbia) and Nasr City (Cairo). Idempotent via settings key `branches_v1`.
+async function v15(ctx) {
+  const { db } = ctx;
+  if (await db.get("SELECT 1 FROM settings WHERE k='branches_v1'")) return;
+  const rows = await db.all('SELECT id,name,address FROM branches ORDER BY id');
+  const has = re => rows.some(b => re.test((b.name || '') + ' ' + (b.address || '')));
+  const hours = 'يومياً 10 ص - 11 م';
+  const kafr = rows.find(b => /كفر الزيات|دلجمون|المنوفية/.test((b.name || '') + ' ' + (b.address || '')));
+  if (kafr) await db.run('UPDATE branches SET name=?, address=?, hours=COALESCE(hours,?) WHERE id=?', 'كفر الزيات', 'كفر الزيات، الغربية', hours, kafr.id);
+  else if (!has(/كفر الزيات/)) await db.run('INSERT INTO branches(name,address,hours,active) VALUES(?,?,?,1)', 'كفر الزيات', 'كفر الزيات، الغربية', hours);
+  if (!has(/مدينة نصر/)) await db.run('INSERT INTO branches(name,address,hours,active) VALUES(?,?,?,1)', 'مدينة نصر', 'مدينة نصر، القاهرة', hours);
+  await db.run("INSERT INTO settings(k,v) VALUES('branches_v1','1') ON DUPLICATE KEY UPDATE v=VALUES(v)");
+}
+
 module.exports = { sync };
 

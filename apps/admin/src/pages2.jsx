@@ -59,15 +59,20 @@ export function POS({ me }) {
   const [pick, setPick] = useState(null);
   const [inv, setInv] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [branches] = useLoad('/branches');
+  const [branch, setBranch] = useState(() => (me && me.branch_id ? String(me.branch_id) : ''));
+  const [editPrice, setEditPrice] = useState(-1);
   const sub = cart.reduce((s, i) => s + i.price * i.qty, 0);
   const total = Math.max(sub - Number(f.discount || 0), 0);
   const paid = f.paid === '' ? total : Number(f.paid);
+  useEffect(() => { if (!branch && branches && branches.length) setBranch(String((branches.find(b => b.active) || branches[0]).id)); }, [branches, branch]);
   const addProd = async p => {
     if (p.track_imei) { const d = await api(`/devices?product_id=${p.id}&status=in_stock`); setPick({ p, devices: d }); return; }
     if (p.stock <= 0) return toast('نفدت الكمية', true);
     setCart(c => { const ex = c.find(x => x.product_id === p.id && !x.imei); return ex ? c.map(x => x === ex ? { ...x, qty: Math.min(x.qty + 1, p.stock) } : x) : [...c, { product_id: p.id, name: p.name, price: p.price, qty: 1, max: p.stock }]; });
+    toast('أضيف للفاتورة: ' + p.name);
   };
-  const addDevice = (p, d) => { if (cart.find(x => x.imei === d.imei)) return toast('الجهاز مضاف', true); setCart(c => [...c, { product_id: p.id, name: p.name, price: p.price, qty: 1, imei: d.imei, max: 1 }]); setPick(null); };
+  const addDevice = (p, d) => { if (cart.find(x => x.imei === d.imei)) return toast('الجهاز مضاف', true); setCart(c => [...c, { product_id: p.id, name: p.name, price: p.price, qty: 1, imei: d.imei, max: 1 }]); setPick(null); toast('أضيف للفاتورة: ' + p.name + ' · IMEI ' + d.imei); };
   const barcode = async e => {
     if (e.key !== 'Enter' || !q.trim()) return;
     const d = await api(`/devices?q=${encodeURIComponent(q.trim())}&status=in_stock`).catch(() => []);
@@ -79,7 +84,7 @@ export function POS({ me }) {
   const submit = async () => {
     setBusy(true);
     try {
-      const r = await api('/sales', { method: 'POST', body: { items: cart.map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price, imei: i.imei })), customer_id: f.customer_id || null, discount: f.discount, paid: f.paid === '' ? undefined : f.paid, method: f.method, note: f.note, order_id: orderId || undefined } });
+      const r = await api('/sales', { method: 'POST', body: { items: cart.map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price, imei: i.imei })), customer_id: f.customer_id || null, discount: f.discount, paid: f.paid === '' ? undefined : f.paid, method: f.method, note: f.note, order_id: orderId || undefined, branch_id: branch || undefined } });
       sessionStorage.removeItem('zs_pos_order');
       setInv(await api('/sales/' + r.id)); setCart([]); setF({ customer_id: '', discount: 0, paid: '', method: 'cash', note: '' }); toast('تم البيع ' + r.invoice_no);
     } catch (e) { toast(e.message, true); } finally { setBusy(false); }
@@ -96,10 +101,13 @@ export function POS({ me }) {
         <h3 style={{ margin: 0 }}>الفاتورة</h3>
         <div style={{ maxHeight: '28vh', overflow: 'auto' }}>{cart.map((i, k) => <div className="line" key={k}>
           <div><b style={{ fontSize: '.88rem' }}>{i.name}</b>{i.imei && <div className="muted" style={{ fontSize: '.72rem' }}><bdi>{i.imei}</bdi></div>}</div>
-          <input className="input" style={{ width: 90 }} type="number" min="0" value={i.price} onChange={e => setCart(c => c.map((x, j) => j === k ? { ...x, price: e.target.value } : x))} />
+          {editPrice === k
+            ? <input className="input" style={{ width: 92 }} type="number" min="0" autoFocus value={i.price} onChange={e => setCart(c => c.map((x, j) => j === k ? { ...x, price: e.target.value } : x))} onBlur={() => setEditPrice(-1)} />
+            : <button type="button" className="price-auto" title="السعر محسوب تلقائياً من المنتج — اضغط لتعديله" onClick={() => setEditPrice(k)}>{money(i.price)}</button>}
           <input className="input" style={{ width: 62 }} type="number" min="1" disabled={!!i.imei} value={i.qty} onChange={e => setCart(c => c.map((x, j) => j === k ? { ...x, qty: Math.max(1, Number(e.target.value)) } : x))} />
           <button className="btn ghost sm" onClick={() => setCart(c => c.filter((_, j) => j !== k))}><Icon n="x" size={14} /></button></div>)}{!cart.length && <div className="empty">أضف منتجات للفاتورة</div>}</div>
         <div className="fgrid">
+          <Field label="الفرع"><select className="input" value={branch} onChange={e => setBranch(e.target.value)}><option value="">— اختر الفرع —</option>{(branches || []).filter(b => b.active !== 0).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <Field label="العميل" full><select className="input" value={f.customer_id} onChange={e => setF({ ...f, customer_id: e.target.value })}><option value="">عميل نقدي</option>{(customers || []).map(c => <option key={c.id} value={c.id}>{c.name} {c.phone}</option>)}</select></Field>
           <Field label="الخصم"><input className="input" type="number" min="0" value={f.discount} onChange={e => setF({ ...f, discount: e.target.value })} /></Field>
           <Field label="المدفوع (فارغ = كامل)"><input className="input" type="number" min="0" placeholder={String(total)} value={f.paid} onChange={e => setF({ ...f, paid: e.target.value })} /></Field>
@@ -117,21 +125,59 @@ export function POS({ me }) {
 
 export function Invoice({ inv, onClose }) {
   const shop = inv.shop || {};
-  return <Modal title={`فاتورة ${inv.invoice_no}`} onClose={onClose} footer={<button className="btn noprint" onClick={() => window.print()}>طباعة</button>}>
-    <div style={{ textAlign: 'center' }}><h2 style={{ margin: 0 }}>{shop.shop_name}</h2><div className="muted">{shop.address} {shop.phone && <bdi>· {shop.phone}</bdi>}</div></div>
-    <div className="sum"><span>رقم: <b>{inv.invoice_no}</b></span><span>{dt(inv.created_at)}</span></div>
-    <div className="sum"><span>العميل: {inv.customer_name || 'نقدي'}</span><span>البائع: {inv.user_name}</span></div>
-    <div className="sum"><span>طريقة الدفع: {inv.method || '—'}</span><span>{inv.customer_phone ? <bdi>{inv.customer_phone}</bdi> : ''}</span></div>
-    {inv.status === 'void' && <div className="badge bad">ملغاة</div>}
-    <Table rows={inv.items} cols={[{ h: 'الصنف', r: r => <>{r.name}{r.imei && <div className="muted" style={{ fontSize: '.75rem' }}>IMEI <bdi>{r.imei}</bdi>{r.warranty_months ? ` · ضمان ${r.warranty_months} شهر` : ''}</div>}</> }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'السعر', num: true, r: r => money(r.price) }, { h: 'الإجمالي', num: true, r: r => money(r.price * r.qty) }]} />
-    <div className="sum"><span>المجموع</span><span>{money(inv.subtotal)}</span></div><div className="sum"><span>الخصم</span><span>{money(inv.discount)}</span></div>
-    <div className="sum big"><span>الإجمالي</span><span>{money(inv.total)}</span></div><div className="sum"><span>المدفوع</span><span>{money(inv.paid)}</span></div>{inv.total > inv.paid && <div className="sum"><span>المتبقي</span><b>{money(inv.total - inv.paid)}</b></div>}
-    {inv.returns && inv.returns.length > 0 && <div style={{ marginTop: 8, borderTop: '1px dashed #ccc', paddingTop: 8 }}>
-      <div className="sum"><span>مرتجعات على هذه الفاتورة</span><b className="mint">{money(inv.returned_total)}</b></div>
-      <div className="muted" style={{ fontSize: '.8rem' }}>{inv.returns.map(r => `${r.invoice_no} · ${dt(r.created_at)}${r.reason ? ' · ' + r.reason : ''}`).join(' | ')}</div>
-      <div className="sum"><span>الصافي بعد المرتجعات</span><span>{money(inv.total - inv.returned_total)}</span></div>
-    </div>}
-    <p className="muted" style={{ textAlign: 'center' }}>{shop.invoice_footer}</p>
+  const cur = shop.currency || 'ج.م';
+  const m = n => money(n) + ' ' + cur;
+  const total = Number(inv.total || 0), paid = Number(inv.paid || 0);
+  const due = Math.max(total - paid, 0), returned = Number(inv.returned_total || 0);
+  const branch = inv.branch_name ? { name: inv.branch_name, address: inv.branch_address, phone: inv.branch_phone } : null;
+  const state = inv.status === 'void' ? ['ملغاة', 'bad'] : due > 0 ? ['آجل — غير مسددة', 'warn'] : ['مدفوعة', 'ok'];
+  return <Modal wide title={`فاتورة ${inv.invoice_no}`} onClose={onClose} footer={<div className="row2"><button className="btn noprint" onClick={() => window.print()}>طباعة الفاتورة</button><button className="btn ghost noprint" onClick={onClose}>إغلاق</button></div>}>
+    <div className="inv" dir="rtl">
+      <div className="inv-head">
+        <div className="inv-brand">
+          <div className="inv-logo"><span className="wordmark"><b>Z</b>.STORE</span></div>
+          <div className="inv-tag">{shop.tagline || 'متجر الموبايلات والإلكترونيات'}</div>
+          {branch
+            ? <div className="inv-branch"><b>فرع {branch.name}</b>{branch.address ? <span>{branch.address}</span> : null}{branch.phone ? <span dir="ltr">{branch.phone}</span> : null}</div>
+            : (shop.address ? <div className="inv-branch"><span>{shop.address}</span>{shop.phone ? <span dir="ltr">{shop.phone}</span> : null}</div> : null)}
+        </div>
+        <div className="inv-no">
+          <span className="inv-kind">فاتورة بيع</span>
+          <b dir="ltr">{inv.invoice_no}</b>
+          <span>{dt(inv.created_at)}</span>
+          <span className={'badge ' + state[1]}>{state[0]}</span>
+        </div>
+      </div>
+      <div className="inv-parties">
+        <div><span>العميل</span><b>{inv.customer_name || 'عميل نقدي'}</b>{inv.customer_phone ? <span dir="ltr">{inv.customer_phone}</span> : null}</div>
+        <div><span>طريقة الدفع</span><b>{inv.method || 'كاش'}</b></div>
+        <div><span>الكاشير</span><b>{inv.user_name || '—'}</b></div>
+      </div>
+      <table className="inv-tbl">
+        <thead><tr><th>الصنف</th><th className="num">الكمية</th><th className="num">السعر</th><th className="num">الإجمالي</th></tr></thead>
+        <tbody>{(inv.items || []).map((r, i) => <tr key={i}>
+          <td><b>{r.name}</b>{r.imei ? <small dir="ltr">IMEI {r.imei}</small> : null}{r.warranty_months ? <small>ضمان {r.warranty_months} شهر</small> : null}</td>
+          <td className="num">{r.qty}</td>
+          <td className="num">{m(r.price)}</td>
+          <td className="num">{m(Number(r.price) * Number(r.qty))}</td>
+        </tr>)}</tbody>
+      </table>
+      <div className="inv-sum">
+        <div><span>المجموع</span><b>{m(inv.subtotal)}</b></div>
+        {Number(inv.discount) > 0 ? <div><span>الخصم</span><b>-{m(inv.discount)}</b></div> : null}
+        <div className="big"><span>الإجمالي</span><b>{m(total)}</b></div>
+        <div className="paid"><span>المدفوع</span><b>{m(paid)}</b></div>
+        {due > 0 ? <div className="due"><span>المتبقي (آجل)</span><b>{m(due)}</b></div> : null}
+        {returned > 0 ? <div><span>مرتجعات على الفاتورة</span><b>{m(returned)}</b></div> : null}
+        {returned > 0 ? <div><span>الصافي بعد المرتجعات</span><b>{m(total - returned)}</b></div> : null}
+      </div>
+      {returned > 0 && inv.returns && inv.returns.length > 0 ? <div className="inv-rets">{(inv.returns || []).map(r => `${r.invoice_no} · ${dt(r.created_at)}${r.reason ? ' · ' + r.reason : ''}`).join(' | ')}</div> : null}
+      <div className="inv-foot">
+        <p>{shop.invoice_footer || 'شكراً لتعاملكم معنا'}</p>
+        {shop.warranty_policy ? <small>{shop.warranty_policy}</small> : null}
+        <small className="inv-sign">الفاتورة صادرة من نظام Z.STORE — {dt(inv.created_at)}</small>
+      </div>
+    </div>
   </Modal>;
 }
 

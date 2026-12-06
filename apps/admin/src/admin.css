@@ -193,3 +193,49 @@ table.t td.num,table.t th.num{text-align:end;font-variant-numeric:tabular-nums}
 .bubble-actions .react-row{display:flex;gap:2px;width:100%;margin-bottom:5px;border-bottom:1px solid var(--line);padding-bottom:5px}
 .bubble-actions .react-pick{background:none;border:0;font-size:17px;line-height:1;padding:3px 4px;cursor:pointer;border-radius:8px}
 .bubble-actions .react-pick:hover,.bubble-actions .react-pick.on{background:rgba(16,199,133,.2)}
+
+/* ---------- invoice (screen + A4 print) ---------- */
+.inv{background:var(--card);color:var(--text);border-radius:14px;padding:18px 20px;display:grid;gap:14px}
+.inv-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-bottom:1px solid var(--line);padding-bottom:12px}
+.inv-logo .wordmark{font-size:1.4rem}
+.inv-tag{color:var(--muted);font-size:.82rem;margin-top:2px}
+.inv-branch{display:grid;margin-top:7px;font-size:.82rem;gap:1px}
+.inv-branch b{color:var(--mint)}
+.inv-branch span{color:var(--muted)}
+.inv-no{display:grid;gap:3px;justify-items:end;text-align:end;font-size:.82rem;color:var(--muted)}
+.inv-no b{font-size:1.08rem;color:var(--text);letter-spacing:.02em}
+.inv-kind{font-weight:800;color:var(--text);font-size:.9rem}
+.inv-parties{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:.85rem}
+.inv-parties>div{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:grid;gap:2px;min-width:0}
+.inv-parties span{color:var(--muted);font-size:.74rem;overflow:hidden;text-overflow:ellipsis}
+.inv-tbl{width:100%;border-collapse:collapse;font-size:.86rem}
+.inv-tbl th{background:var(--card2);color:var(--muted);font-size:.76rem;font-weight:700;padding:8px 10px;text-align:start;border-bottom:1px solid var(--line)}
+.inv-tbl td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.inv-tbl td small{display:block;color:var(--muted);font-size:.72rem}
+.inv-tbl .num{text-align:end;white-space:nowrap}
+.inv-sum{display:grid;gap:4px;justify-self:end;width:min(340px,100%);font-size:.88rem}
+.inv-sum>div{display:flex;justify-content:space-between;gap:16px;padding:6px 11px;border-radius:8px}
+.inv-sum>div span{color:var(--muted)}
+.inv-sum .big{background:rgba(16,199,133,.14);color:var(--mint);font-size:1rem;font-weight:800}
+.inv-sum .big span{color:var(--mint)}
+.inv-sum .paid{background:var(--card2)}
+.inv-sum .due{background:rgba(255,120,90,.14);color:#ff9a7a;font-weight:800}
+.inv-sum .due span{color:#ff9a7a}
+.inv-rets{font-size:.75rem;color:var(--muted)}
+.inv-foot{display:grid;gap:4px;text-align:center;border-top:1px dashed var(--line);padding-top:10px}
+.inv-foot p{margin:0;font-weight:800}
+.inv-foot small{color:var(--muted);font-size:.74rem}
+.inv-sign{opacity:.75}
+.price-auto{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 10px;width:92px;font-weight:700;cursor:pointer;font-size:.85rem}
+.price-auto:hover{border-color:var(--mint);color:var(--mint)}
+.badge.warn{background:rgba(255,180,60,.16);color:#ffc46b;border-color:rgba(255,180,60,.4)}
+@media print{
+  .inv{border:0;padding:0;color:#000;background:#fff;gap:10px}
+  .inv-head{border-color:#ddd}.inv-tbl th{background:#f4f4f4;color:#000}.inv-tbl td{border-color:#ddd}
+  .inv-sum .big{background:#eee;color:#000}.inv-sum .big span{color:#000}.inv-sum .paid{background:#f6f6f6}
+  .inv-sum .due{background:#fdecea;color:#a33}.inv-sum .due span{color:#a33}
+  .inv-parties>div{background:#fafafa;border-color:#ddd}.inv-branch b{color:#000}.inv-branch span{color:#333}
+}
+/* toasts arrive from the top */
+.toast{top:16px;bottom:auto;animation:toastdown .22s cubic-bezier(.2,.9,.25,1)}
+@keyframes toastdown{from{opacity:0;transform:translateY(-14px) scale(.98)}to{opacity:1;transform:none}}

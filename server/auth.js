@@ -69,7 +69,7 @@ async function attach(req, _res, next) {
 const requireAuth = (req, res, next) => req.user ? next() : res.status(401).json({ error: 'غير مسجل الدخول' });
 const requirePerm = (...perms) => (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'غير مسجل الدخول' });
-  if (perms.some(p => can(req.user.role, p))) return next();
+  if (perms.flat().some(p => can(req.user.role, p))) return next();
   res.status(403).json({ error: 'ليس لديك صلاحية لهذه العملية' });
 };
 
