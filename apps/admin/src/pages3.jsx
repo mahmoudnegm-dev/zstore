@@ -324,11 +324,13 @@ export function Reviews() {
     try { await api(`/reviews/${r.id}`, { method: 'PUT', body: { status } }); reload(); toast(msg); }
     catch (e) { toast(e.message, true); }
   };
+  const feat = async r => { try { await api(`/reviews/${r.id}`, { method: 'PUT', body: { featured: r.featured ? 0 : 1 } }); reload(); toast(r.featured ? 'تم إلغاء تمييز التقييم' : 'تم تمييز التقييم — هيظهر أولاً في الرئيسية'); } catch (e) { toast(e.message, true); } };
   const del = r => ask('حذف هذا التقييم نهائياً؟', async () => {
     try { await api(`/reviews/${r.id}`, { method: 'DELETE' }); reload(); toast('تم حذف التقييم'); }
     catch (e) { toast(e.message, true); }
   });
   return <>
+    <p className="muted">العميل بيكتب تقييمه من صفحة المنتج في الموقع (نجوم + اسم + تعليق)، وبيوصلك هنا بانتظار المراجعة. الاعتماد ينشره على صفحة المنتج وقسم تقييمات العملاء في الرئيسية، و«تمييز» يخليه يظهر أولاً. ترتيب وإظهار قسم الرئيسية من تخصيص الرئيسية.</p>
     <div className="tools">
       {[['pending', 'بانتظار المراجعة'], ['approved', 'معتمدة'], ['rejected', 'مرفوضة'], ['', 'الكل']].map(([k, l]) =>
         <button key={k || 'all'} className={'btn ' + (filter === k ? '' : 'ghost')} onClick={() => setFilter(k)}>{l}</button>)}
@@ -344,6 +346,7 @@ export function Reviews() {
       { h: '', r: r => <div className="row2">
         {r.status !== 'approved' && <button className="btn sm" onClick={() => act(r, 'approved', 'تم اعتماد التقييم')}>اعتماد</button>}
         {r.status !== 'rejected' && <button className="btn ghost sm" onClick={() => act(r, 'rejected', 'تم رفض التقييم')}>رفض</button>}
+        {r.status === 'approved' && <button className="btn ghost sm" onClick={() => feat(r)}>{r.featured ? '★ مميز في الرئيسية' : 'تمييز في الرئيسية'}</button>}
         <button className="btn ghost sm" onClick={() => del(r)}>حذف</button>
       </div> },
     ]} />

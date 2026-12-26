@@ -67,7 +67,8 @@ const DEFAULT_SECTIONS = [
   { key: 'newest', title: 'وصل حديثاً', type: 'products', enabled: 1, sort: 3 },
   { key: 'deals', title: 'خصومات', type: 'products', enabled: 1, sort: 4 },
   { key: 'brands', title: 'العلامات التجارية', type: 'brands', enabled: 1, sort: 5 },
-  { key: 'newsletter', title: 'النشرة البريدية', type: 'newsletter', enabled: 1, sort: 6 },
+  { key: 'reviews', title: 'تقييمات العملاء', type: 'reviews', enabled: 1, sort: 6 },
+  { key: 'newsletter', title: 'النشرة البريدية', type: 'newsletter', enabled: 1, sort: 7 },
 ];
 
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
@@ -948,6 +949,15 @@ function mount(deps) {
     });
   }));
 
+  pub.get('/reviews', h(async (req, res) => {
+    const agg = await db.get("SELECT COUNT(*) c, COALESCE(AVG(rating),0) a FROM reviews WHERE status='approved'");
+    const reviews = await db.all(`SELECT r.id,r.name,r.rating,r.body,r.created_at,r.product_id,p.name product_name,p.image product_image
+      FROM reviews r JOIN products p ON p.id=r.product_id WHERE r.status='approved' AND p.active=1
+      ORDER BY COALESCE(r.featured,0) DESC, r.rating DESC, r.id DESC LIMIT 12`).catch(async () =>
+      db.all(`SELECT r.id,r.name,r.rating,r.body,r.created_at,r.product_id,p.name product_name,p.image product_image
+      FROM reviews r JOIN products p ON p.id=r.product_id WHERE r.status='approved' AND p.active=1 ORDER BY r.id DESC LIMIT 12`));
+    res.json({ reviews, avg: round2(agg.a), average: round2(agg.a), count: Number(agg.c || 0) });
+  }));
   pub.get('/products/:id/reviews', h(async (req, res) => {
     const pid = id(req.params.id);
     if (!await db.get('SELECT 1 FROM products WHERE id=? AND active=1', pid)) throw new HttpError(404, 'المنتج غير موجود');
@@ -1029,9 +1039,16 @@ function mount(deps) {
       ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY r.id DESC LIMIT 500`, ...p));
   }));
   app.put('/api/reviews/:id', P('content'), h(async (req, res) => {
-    const i = id(req.params.id), status = String((req.body || {}).status || '');
-    if (!REVIEW_STATUSES.includes(status)) throw bad('حالة غير صالحة');
+    const i = id(req.params.id), b = req.body || {};
     if (!await db.get('SELECT 1 FROM reviews WHERE id=?', i)) throw new HttpError(404, 'غير موجود');
+    if (b.featured !== undefined) {
+      try { await db.run('ALTER TABLE reviews ADD COLUMN featured TINYINT NOT NULL DEFAULT 0'); } catch (_) {}
+      await db.run('UPDATE reviews SET featured=?,updated_at=NOW() WHERE id=?', truthy(b.featured) ? 1 : 0, i);
+      await log(req, 'review_featured', 'reviews', i, truthy(b.featured) ? '1' : '0');
+      return res.json({ ok: true, featured: truthy(b.featured) ? 1 : 0 });
+    }
+    const status = String(b.status || '');
+    if (!REVIEW_STATUSES.includes(status)) throw bad('حالة غير صالحة');
     await db.run('UPDATE reviews SET status=?,updated_at=NOW() WHERE id=?', status, i);
     await log(req, 'review_status', 'reviews', i, status);
     res.json({ ok: true, status });

@@ -1922,6 +1922,7 @@ async function bootstrap() {
   // DEFAULT 0 from schema.sql and this ALTER is a no-op duplicate.
   try { await db.run('ALTER TABLE orders ADD COLUMN usage_counted TINYINT NOT NULL DEFAULT 1'); } catch (_) {}
   try { await db.run('CREATE TABLE IF NOT EXISTS analytics_events(id BIGINT AUTO_INCREMENT PRIMARY KEY, event VARCHAR(30) NOT NULL, path VARCHAR(200), product_id INT NULL, brand VARCHAR(80), model VARCHAR(80), term VARCHAR(120), session_hash VARCHAR(64), device VARCHAR(10), value DOUBLE NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX ix_ae_created(created_at), INDEX ix_ae_event(event,created_at), INDEX ix_ae_prod(product_id,created_at), INDEX ix_ae_sess(session_hash,event,created_at))'); } catch (_) {}
+  try { await db.run('ALTER TABLE reviews ADD COLUMN featured TINYINT NOT NULL DEFAULT 0'); } catch (_) {}
   try { await reconcileOrderBenefitsV2(); } catch (e) { console.error('order benefits reconciliation failed', e.message); }
   await applyAdminReset();
   if (await db.get("SELECT 1 FROM settings WHERE k='bootstrapped'")) { await auth.loadSecret(); return; } // fast path after the first run

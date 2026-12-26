@@ -1107,6 +1107,40 @@ function ReviewsSection({ productId }) {
   );
 }
 
+
+function HomeReviews({ title }) {
+  const { t, ar } = useLang();
+  const [d, setD] = useState(null);
+  useEffect(() => { let off = false;
+    api('/reviews', { retries: 1, timeout: 12000 }).then(x => !off && setD(x)).catch(() => !off && setD({ reviews: [], avg: 0, count: 0 }));
+    return () => { off = true; }; }, []);
+  if (!d) return null;
+  const list = d.reviews || [];
+  return <section className="sec" id="home-reviews"><div className="container">
+    <h2 className="title">{title || t('reviews')}</h2>
+    {d.count > 0 ? <>
+      <div className="rev-summary" style={{ justifyContent: 'center', marginBottom: 18 }}>
+        <b className="rev-avg" dir="ltr">{Number(d.avg).toFixed(1)}</b><Stars value={d.avg} size={22} />
+        <span className="muted">{t('reviews_count', { n: d.count })} · {ar ? 'تقييمات حقيقية معتمدة من عملائنا' : 'Real approved customer reviews'}</span>
+      </div>
+      <div className="home-rev-grid">{list.map(r => (
+        <article key={r.id} className="rev-card home-rev-card">
+          <div className="rev-head"><span className="rev-avatar" aria-hidden="true">{String(r.name || '؟').trim().charAt(0)}</span>
+            <b dir="auto">{r.name}</b><Stars value={r.rating} size={14} /></div>
+          <p dir="auto">{r.body}</p>
+          {r.product_id && <Link className="rev-prod" to={`/product/${r.product_id}#reviews`}>{r.product_name} ←</Link>}
+        </article>))}
+      </div>
+    </> : <div className="home-reviews">
+      <span className="empty-ic"><Icon n="star" size={30} filled /></span>
+      <p className="muted">{ar ? 'لسه مفيش تقييمات منشورة — اشتريت مننا؟ افتح صفحة المنتج وكن أول من يقيّمه.' : t('home_reviews_sub')}</p>
+    </div>}
+    <div style={{ textAlign: 'center', marginTop: 22 }}>
+      <Link className="btn" to="/products">{ar ? 'قيّم منتج اشتريته' : 'Review a product you bought'}</Link>
+    </div>
+  </div></section>;
+}
+
 function ContactForm() {
   const { t } = useLang();
   const { notify } = useShop();
@@ -1220,12 +1254,7 @@ function Home() {
     services: <ServicesStrip />,
     // No site-wide reviews endpoint exists, so this never invents testimonials:
     // it points at the real per-product reviews instead.
-    reviews: <section className="sec" id="home-reviews"><div className="container home-reviews">
-      <span className="empty-ic"><Icon n="star" size={30} filled /></span>
-      <h2 className="title">{titleOf('reviews', t('reviews'))}</h2>
-      <p className="muted">{t('home_reviews_sub')}</p>
-      <Link className="btn" to="/products">{t('browse')}</Link>
-    </div></section>,
+    reviews: <HomeReviews title={titleOf('reviews', t('reviews'))} />,
     newsletter: <section className="sec alt" id="newsletter"><div className="container"><NewsletterForm variant="home" /></div></section>,
     location: <section className="sec loc" id="location"><div className="container"><h2 className="title">{t('location_title')}</h2><LocationMap settings={settings} /></div></section>,
     contact: <section className="sec alt" id="contact"><div className="container"><h2 className="title">{t('contact_title')}</h2><ContactForm /></div></section>,
@@ -1233,7 +1262,7 @@ function Home() {
   // Default layout = exactly the pre-sections homepage. When /sections returns
   // rows, its order + enabled flags win for the keyed blocks; trust/about/
   // location/contact (not admin keys) keep their relative anchors.
-  const DEFAULT_ORDER = ['hero', 'trust', 'brands', 'about', 'owner', 'flash', 'homevideos', 'recent', 'newest', 'featured', 'services', 'location', 'contact'];
+  const DEFAULT_ORDER = ['hero', 'trust', 'brands', 'about', 'owner', 'flash', 'homevideos', 'recent', 'newest', 'featured', 'reviews', 'services', 'location', 'contact'];
   let order = DEFAULT_ORDER;
   if (sections && sections.length) {
     const known = ['hero', 'flash', 'brands', 'featured', 'newest', 'deals', 'recent', 'services', 'reviews', 'newsletter'];
