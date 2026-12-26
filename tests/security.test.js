@@ -129,3 +129,29 @@ test('rate bucket key: same window same key, next window new key, long keys hash
   assert.notEqual(guards.rateBucketKey('/orders|1.2.3.4', t0, ms), guards.rateBucketKey('/orders|5.6.7.8', t0, ms));
   assert.ok(guards.rateBucketKey('x'.repeat(500), t0, ms).length <= 240);
 });
+
+test('admin reset env: opt-in only, defaults user, validates without leaking password', () => {
+  assert.equal(auth.adminResetFromEnv({}), null, 'unset = no reset');
+  assert.equal(auth.adminResetFromEnv({ ZSTORE_ADMIN_RESET_PASSWORD: '' }), null, 'empty = no reset');
+  assert.deepEqual(
+    auth.adminResetFromEnv({ ZSTORE_ADMIN_RESET_PASSWORD: 'new-pass-123' }),
+    { username: 'admin', password: 'new-pass-123' }, 'user defaults to admin');
+  assert.deepEqual(
+    auth.adminResetFromEnv({ ZSTORE_ADMIN_RESET_USER: ' owner.1 ', ZSTORE_ADMIN_RESET_PASSWORD: 'new-pass-123' }),
+    { username: 'owner.1', password: 'new-pass-123' });
+  const badUser = auth.adminResetFromEnv({ ZSTORE_ADMIN_RESET_USER: 'x', ZSTORE_ADMIN_RESET_PASSWORD: 'new-pass-123' });
+  assert.ok(badUser.error && !badUser.error.includes('new-pass-123'), 'error never contains the password');
+  const badPw = auth.adminResetFromEnv({ ZSTORE_ADMIN_RESET_PASSWORD: 'short' });
+  assert.ok(badPw.error && !badPw.error.includes('short'));
+  assert.ok(auth.adminResetFromEnv({ ZSTORE_ADMIN_RESET_PASSWORD: 'x'.repeat(129) }).error, 'over-long rejected before scrypt');
+});
+
+test('admin reset needed: missing/inactive/non-admin/changed password only (idempotent)', () => {
+  const pw = 'reset-pass-123';
+  const good = { role: 'admin', active: 1, pass_hash: auth.hash(pw) };
+  assert.equal(auth.adminResetNeeded(null, pw), true, 'missing admin is created');
+  assert.equal(auth.adminResetNeeded(good, pw), false, 'already applied = no-op on later boots');
+  assert.equal(auth.adminResetNeeded({ ...good, active: 0 }, pw), true, 'inactive admin reactivated');
+  assert.equal(auth.adminResetNeeded({ ...good, role: 'manager' }, pw), true, 'promoted back to admin');
+  assert.equal(auth.adminResetNeeded(good, 'other-pass-123'), true, 'different env password applies');
+});

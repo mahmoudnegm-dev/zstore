@@ -11,6 +11,7 @@
 - **CSRF**: cookie is `SameSite=Strict` and state-changing routes require `application/json`.
 - **Audit**: sensitive actions are logged with user and IP; restoring a backup never rewinds the log.
 - **Secrets**: nothing secret is in the repo. Use environment variables (`DATABASE_URL`, optional `ZSTORE_SECRET`).
+- **Admin recovery**: there is no HTTP password-reset endpoint for admins. Recovery is deployment-env only (`ZSTORE_ADMIN_RESET_USER` / `ZSTORE_ADMIN_RESET_PASSWORD`, applied on API boot, sessions revoked, lockout cleared, audit-logged, password never logged). It is idempotent once applied, but the variables must be removed and the API redeployed right after use - see docs/DEPLOYMENT.md. `ZSTORE_ADMIN_PASSWORD` only seeds the first admin on an empty users table; changing it later does nothing.
 
 Before real use: change/delete demo users, set a strong admin password, serve over HTTPS, and keep off-site backups (use *Download* in the Backup page).
 

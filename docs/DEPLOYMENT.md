@@ -16,3 +16,25 @@ The frontends proxy `/api` and `/uploads` to the API, so cookies stay same-origi
 ## Notes
 - Vercel Hobby is for personal/non-commercial use. For a real shop use a small VPS or a paid plan.
 - Keep off-site backups with the dashboard Backup page.
+
+## Admin password recovery (locked out?)
+`ZSTORE_ADMIN_PASSWORD` / `ZSTORE_ADMIN_USER` are only read on the very first
+run, when the users table is empty. Changing them later does **not** change
+an existing admin's password.
+
+To reset the admin password:
+1. In the **API project** on Vercel (root directory = repo root), open
+   Settings -> Environment Variables and add:
+   - `ZSTORE_ADMIN_RESET_USER` = the admin username (optional, default `admin`)
+   - `ZSTORE_ADMIN_RESET_PASSWORD` = the new password (8-128 characters)
+   Apply to Production.
+2. Redeploy the API project (Deployments -> latest -> Redeploy), then open
+   the store/admin once so the API boots. On boot the reset is applied:
+   the user is created if missing, set to active admin, its sessions are
+   revoked and its login lockout is cleared. Check the API function logs for
+   `[admin-reset] password reset ...` (the password is never logged).
+3. Log in to the admin with the new password.
+4. **Immediately remove both `ZSTORE_ADMIN_RESET_*` variables** from the API
+   project and redeploy again. Leaving them set is idempotent (later boots
+   are a no-op once applied), but a live reset secret in env is still a
+   standing credential and must not stay there.

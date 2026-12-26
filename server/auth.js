@@ -48,6 +48,22 @@ function verify(pw, stored) {
  * attempt pays one extra hash) and never matches a real password check
  * result - callers must still fail the login. */
 let dummyHash = null;
+/* One-time admin recovery via deployment environment (never via an HTTP
+ * endpoint): ZSTORE_ADMIN_RESET_PASSWORD opts in, ZSTORE_ADMIN_RESET_USER
+ * defaults to "admin". Pure parsing/decision helpers so the rules are unit
+ * tested without a DB; server.js applies the plan during bootstrap. The
+ * password itself is never logged or returned in errors. */
+function adminResetFromEnv(env = process.env) {
+  const password = env && env.ZSTORE_ADMIN_RESET_PASSWORD;
+  if (password === undefined || password === '') return null;
+  const username = String((env && env.ZSTORE_ADMIN_RESET_USER) || 'admin').trim();
+  if (!/^[A-Za-z0-9_.-]{3,40}$/.test(username)) return { error: 'ZSTORE_ADMIN_RESET_USER must be 3-40 chars: letters, digits, _ . -' };
+  if (!passwordOk(password)) return { error: 'ZSTORE_ADMIN_RESET_PASSWORD must be 8-' + MAX_PASSWORD + ' characters' };
+  return { username, password };
+}
+function adminResetNeeded(user, password) {
+  return !user || user.role !== 'admin' || !Number(user.active) || !verify(password, user.pass_hash);
+}
 function verifyDummy(pw) {
   if (!dummyHash) dummyHash = hash(crypto.randomBytes(24).toString('base64url'));
   const probe = typeof pw === 'string' ? pw.slice(0, MAX_PASSWORD) : '';
@@ -141,5 +157,5 @@ async function ok(key) {
   try { await db.run('DELETE FROM rate_limits WHERE k=?', 'fail:' + key); } catch (_) {}
 }
 
-module.exports = { sign, unsign, cookies, loadSecret, PERMS, ROLE_LABELS, can, hash, verify, verifyDummy, passwordOk, MAX_PASSWORD, issue, clear, attach, requireAuth, requirePerm, tooMany, fail, ok, tokenVersionOk, revokeSessions };
+module.exports = { sign, unsign, cookies, loadSecret, PERMS, ROLE_LABELS, can, hash, verify, verifyDummy, passwordOk, MAX_PASSWORD, issue, clear, attach, requireAuth, requirePerm, tooMany, fail, ok, tokenVersionOk, revokeSessions, adminResetFromEnv, adminResetNeeded };
 

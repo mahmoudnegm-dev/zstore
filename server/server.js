@@ -1787,6 +1787,38 @@ async function reconcileOrderBenefitsV2() {
   });
 }
 
+/* One-time admin password recovery: if ZSTORE_ADMIN_RESET_PASSWORD is set
+ * in the API deployment environment, apply it to ZSTORE_ADMIN_RESET_USER
+ * (default "admin") on boot - creating the admin if missing, reactivating
+ * and promoting it if needed, revoking its sessions and clearing its login
+ * lockout. Idempotent: once the stored hash matches, later boots are a
+ * no-op, so a forgotten env var cannot keep logging the admin out - but it
+ * must still be removed after use (see docs/DEPLOYMENT.md). Runs on every
+ * boot, including the bootstrapped fast path below, because changing
+ * ZSTORE_ADMIN_PASSWORD alone never updates an existing account. */
+async function applyAdminReset() {
+  const plan = auth.adminResetFromEnv();
+  if (!plan) return;
+  if (plan.error) { console.error('[admin-reset] NOT applied: ' + plan.error + '. Fix the env vars in the API project and redeploy.'); return; }
+  const u = await db.get('SELECT id,username,role,active,pass_hash FROM users WHERE username=?', plan.username);
+  if (!auth.adminResetNeeded(u, plan.password)) {
+    console.log('[admin-reset] already applied for user "' + plan.username + '"; remove ZSTORE_ADMIN_RESET_PASSWORD and ZSTORE_ADMIN_RESET_USER from the API env and redeploy.');
+    return;
+  }
+  let id;
+  if (u) {
+    await db.run("UPDATE users SET pass_hash=?, role='admin', active=1, token_version=token_version+1 WHERE id=?", auth.hash(plan.password), u.id);
+    id = u.id;
+  } else {
+    const r = await db.run('INSERT INTO users(username,name,pass_hash,role,active) VALUES(?,?,?,?,1)', plan.username, 'مدير النظام', auth.hash(plan.password), 'admin');
+    id = r.insertId;
+  }
+  // clear any login lockout for this username so the new password works now
+  try { await db.run("DELETE FROM rate_limits WHERE k LIKE ?", 'fail:%|' + plan.username.replace(/[%_\\]/g, '\\$&').toLowerCase()); } catch (_) {}
+  try { await db.run('INSERT INTO activity_logs(user_id,username,action,entity,entity_id,detail,ip) VALUES(?,?,?,?,?,?,?)', id, plan.username, 'admin_password_reset_env', 'user', String(id), u ? 'reset via deployment env' : 'admin created via deployment env', null); } catch (_) {}
+  console.log('[admin-reset] ' + (u ? 'password reset' : 'admin created') + ' for user "' + plan.username + '"; sessions revoked. Log in, then REMOVE ZSTORE_ADMIN_RESET_PASSWORD and ZSTORE_ADMIN_RESET_USER from the API env and redeploy.');
+}
+
 async function bootstrap() {
   await db.init();
   // English product copy: additive column, safe to re-run
@@ -1817,6 +1849,7 @@ async function bootstrap() {
   // DEFAULT 0 from schema.sql and this ALTER is a no-op duplicate.
   try { await db.run('ALTER TABLE orders ADD COLUMN usage_counted TINYINT NOT NULL DEFAULT 1'); } catch (_) {}
   try { await reconcileOrderBenefitsV2(); } catch (e) { console.error('order benefits reconciliation failed', e.message); }
+  await applyAdminReset();
   if (await db.get("SELECT 1 FROM settings WHERE k='bootstrapped'")) { await auth.loadSecret(); return; } // fast path after the first run
   await auth.loadSecret();
   if (!(await db.get('SELECT 1 FROM users LIMIT 1'))) {
