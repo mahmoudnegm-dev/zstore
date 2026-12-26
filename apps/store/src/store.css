@@ -1064,3 +1064,14 @@ html[dir=rtl] .mnav.open{transform:none}
 .voffer-b h3{margin:0 0 6px;color:#E8C14A}
 .voffer-b p{margin:0 0 14px;opacity:.88;line-height:1.8}
 @media(max-width:820px){.owner-grid{grid-template-columns:1fr}.owner-photos{min-height:280px}.owner-main{min-height:280px}.wa-fab{bottom:84px}}
+
+/* ---- model filter buttons under brand hero / on products ---- */
+.model-chips{display:flex;gap:8px;overflow-x:auto;padding:14px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.model-chips::-webkit-scrollbar{display:none}
+.model-chips.center{justify-content:flex-start}
+@media(min-width:900px){.model-chips.center{justify-content:center;flex-wrap:wrap;overflow-x:visible}}
+.model-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:9px 18px;font-weight:800;font-size:.92rem;cursor:pointer;transition:.15s;white-space:nowrap}
+.model-chip small{font-size:.72rem;font-weight:700;opacity:.65;background:rgba(127,127,127,.14);border-radius:999px;padding:1px 7px}
+.model-chip:hover{border-color:var(--gold-dark,#C9971F);color:var(--gold-dark,#C9971F)}
+.model-chip.on{background:linear-gradient(90deg,#171208,#07090C);border-color:rgba(232,193,74,.7);color:#F5E7BC;box-shadow:0 8px 22px rgba(7,9,12,.28)}
+.model-chip.on small{background:rgba(232,193,74,.22);color:#F5E7BC;opacity:1}

@@ -1397,15 +1397,28 @@ pub.get('/products', async (req, res) => {
   const sort = { price_asc: 'p.price<=0, p.price ASC', price_desc: 'p.price DESC', newest: 'p.id DESC', name: 'p.name' }[q.sort] || 'p.featured DESC, p.id DESC'; // unpriced last when sorting low->high
   const lim = enterprise.clampLimit(q.limit, 24, 60), off = Math.max(int(q.offset, 0), 0);
   const from = `FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${w.join(' AND ')}`;
-  const total = (await db.get(`SELECT COUNT(*) n ${from}`, ...p)).n;
-  const rows = await db.all(`SELECT p.*, c.name category_name ${from} ORDER BY ${sort} LIMIT ${lim} OFFSET ${off}`, ...p);
+  // Model buttons: derived from every product matching the other filters, so
+  // counts stay truthful; ?model=<key> then filters to that model only.
+  const modelRows = await db.all(`SELECT p.name, p.brand, c.name category_name, c.slug category_slug ${from}`, ...p);
+  const models = enterprise.modelsFromProducts(modelRows);
+  const model = q.model ? String(q.model).slice(0, 80) : '';
+  let total, rows;
+  if (model) {
+    const all = await db.all(`SELECT p.*, c.name category_name, c.slug category_slug ${from} ORDER BY ${sort} LIMIT 2000`, ...p);
+    const filtered = all.filter(r => enterprise.modelOf(r).key === model);
+    total = filtered.length;
+    rows = filtered.slice(off, off + lim);
+  } else {
+    total = (await db.get(`SELECT COUNT(*) n ${from}`, ...p)).n;
+    rows = await db.all(`SELECT p.*, c.name category_name ${from} ORDER BY ${sort} LIMIT ${lim} OFFSET ${off}`, ...p);
+  }
   const brands = (await db.all("SELECT DISTINCT brand FROM products WHERE active=1 AND brand IS NOT NULL AND brand<>'' ORDER BY brand")).map(r => r.brand);
   // Facets for the filter UI: every storage/colour/RAM present on active
   // products (ram column or legacy specs) or their active variants.
   const facetRows = await db.all(`SELECT DISTINCT colors, storages, specs, ram FROM products WHERE active=1
     UNION ALL SELECT color, storage, NULL, NULL FROM product_variants WHERE active=1`);
   const facets = require('./enterprise').facetsFromProducts(facetRows);
-  res.json({ total, items: rows.map(r => pubProduct(r)), brands, facets });
+  res.json({ total, items: rows.map(r => pubProduct(r)), brands, facets, models });
 });
 pub.get('/products/:id', h(async (req, res) => {
   const p = await db.get('SELECT p.*, c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.active=1', id(req.params.id)); if (!p) throw new HttpError(404, 'المنتج غير موجود');

@@ -579,6 +579,96 @@ function productMatchesFilters(product, f = {}) {
   if (f.ram && ramOf(product) !== normRam(f.ram)) return false;
   return true;
 }
+/* Model grouping for brand pages: every available model gets its own filter
+ * button (iPhone 17 / 16 / 13..., Galaxy S25 / A56..., Redmi Note 14...),
+ * derived from the real product name so new stock appears automatically.
+ * Variant words (Pro/Max/Ultra/Plus/FE...) stay inside their model group. */
+const MODEL_RULES = [
+  [/iphone\s+air/i, () => 'iPhone Air'],
+  [/iphone\s+se\b/i, () => 'iPhone SE'],
+  [/iphone\s+(xs|xr|x)\b/i, m => 'iPhone ' + m[1].toUpperCase()],
+  [/iphone\s+(\d+)/i, m => 'iPhone ' + m[1]],
+  [/galaxy\s+z\s*fold\s*(\d+)/i, m => 'Galaxy Z Fold ' + m[1]],
+  [/galaxy\s+z\s*flip\s*(\d+)/i, m => 'Galaxy Z Flip ' + m[1]],
+  [/galaxy\s+note\s*(\d+)/i, m => 'Galaxy Note ' + m[1]],
+  [/galaxy\s+tab\s*([a-z]?\d+)/i, m => 'Galaxy Tab ' + m[1].toUpperCase()],
+  [/galaxy\s+([samf])\s?(\d+)/i, m => 'Galaxy ' + m[1].toUpperCase() + m[2]],
+  [/poco\s+([a-z])\s?(\d+)/i, m => 'POCO ' + m[1].toUpperCase() + m[2]],
+  [/redmi\s+note\s+(\d+)/i, m => 'Redmi Note ' + m[1]],
+  [/redmi\s+(\d+[a-z]?)/i, m => 'Redmi ' + m[1].toUpperCase()],
+  [/xiaomi\s+(\d+t?)/i, m => 'Xiaomi ' + m[1].toUpperCase()],
+  [/realme\s+note\s+(\d+)/i, m => 'Realme Note ' + m[1]],
+  [/realme\s+c\s?(\d+)/i, m => 'Realme C' + m[1]],
+  [/realme\s+gt\s*(\d*)/i, m => 'Realme GT' + (m[1] ? ' ' + m[1] : '')],
+  [/realme\s+(\d+t?)/i, m => 'Realme ' + m[1].toUpperCase()],
+  [/honor\s+magic\s*v\s*(\d+)/i, m => 'HONOR Magic V' + m[1]],
+  [/honor\s+magic\s*(\d+)/i, m => 'HONOR Magic ' + m[1]],
+  [/honor\s+win\s*rt\s*(\d*)/i, m => 'HONOR Win RT' + m[1]],
+  [/honor\s+win/i, () => 'HONOR Win'],
+  [/honor\s+robot/i, () => 'HONOR Robot Phone'],
+  [/honor\s+choice\s+([a-z]\d+)/i, m => 'HONOR Choice ' + m[1].toUpperCase()],
+  [/honor\s+play\s+(\d+[a-z]?)/i, m => 'HONOR Play ' + m[1].toUpperCase()],
+  [/honor\s+x\s?(\d+[a-z]?)/i, m => 'HONOR X' + m[1].toLowerCase()],
+  [/honor\s+(\d+)/i, m => 'HONOR ' + m[1]],
+  [/iqoo\s+([a-z]\d+)/i, m => 'iQOO ' + m[1].toUpperCase()],
+  [/vivo\s+([vxy])\s?(\d+)/i, m => 'vivo ' + m[1].toUpperCase() + m[2]],
+  [/infinix\s+(note|hot|smart|zero|gt)\s+(edge|\d+)/i, m => 'Infinix ' + m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + ' ' + (m[2].toLowerCase() === 'edge' ? 'Edge' : m[2])],
+  [/tecno\s+(spark\s+go|spark|camon|pova|phantom|pop)\s+(\d+|slim)/i, m => 'TECNO ' + m[1].replace(/\b\w/g, c => c.toUpperCase()) + ' ' + (m[2].toLowerCase() === 'slim' ? 'Slim' : m[2])],
+  [/huawei\s+nova\s+y\s?(\d+)/i, m => 'Huawei Nova Y' + m[1]],
+  [/huawei\s+nova\s+(\d+)/i, m => 'Huawei Nova ' + m[1]],
+  [/huawei\s+mate\s*x\s?(\d+)/i, m => 'Huawei Mate X' + m[1]],
+  [/huawei\s+mate\s+(\d+)/i, m => 'Huawei Mate ' + m[1]],
+  [/huawei\s+pura\s+(\d+)/i, m => 'Huawei Pura ' + m[1]],
+  [/huawei\s+p\s?(\d+)/i, m => 'Huawei P' + m[1]],
+  [/oneplus\s+(nord|ace|turbo)\s+(\d+)/i, m => 'OnePlus ' + m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + ' ' + m[2]],
+  [/oneplus\s+(\d+[a-z]?)/i, m => 'OnePlus ' + m[1].toUpperCase()],
+  [/motorola\s+edge\s+(\d+)/i, m => 'Motorola Edge ' + m[1]],
+  [/motorola\s+razr\s+(\d+)/i, m => 'Motorola Razr ' + m[1]],
+  [/moto\s+g\s?(\d+)/i, m => 'Moto G' + m[1]],
+  [/cmf\s+phone\s+(\d+)/i, m => 'CMF Phone ' + m[1]],
+  [/nothing\s+phone\s*\(?\s*(\d+[a-z]?)/i, m => 'Nothing Phone (' + m[1].toLowerCase() + ')'],
+  [/oppo\s+reno\s*(\d+)/i, m => 'OPPO Reno ' + m[1]],
+  [/oppo\s+find\s+x\s?(\d+)/i, m => 'OPPO Find X' + m[1]],
+  [/oppo\s+a\s?(\d+)/i, m => 'OPPO A' + m[1]],
+];
+const ACCESSORY_RULES = [
+  [/شاشة حماية|protector/i, 'شاشات حماية'],
+  [/جراب|case|cover/i, 'جرابات'],
+  [/سماعة|headphone|earbuds|neckband/i, 'سماعات'],
+  [/شاحن|كابل|باور|charger|cable|power\s*bank/i, 'شواحن وكابلات'],
+  [/ساعة|watch/i, 'ساعات ذكية'],
+];
+const modelKey = label => String(label).toLowerCase().replace(/[^\w\u0600-\u06FF]+/g, '-').replace(/^-+|-+$/g, '');
+function modelOf(product) {
+  const p = product || {};
+  const name = String(p.name || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const slug = String(p.category_slug || '').toLowerCase();
+  if (slug === 'accessories' || /إكسسوار/.test(String(p.category_name || ''))) {
+    for (const [re, label] of ACCESSORY_RULES) if (re.test(name)) return { key: modelKey(label), label };
+    return { key: 'other-accessories', label: 'إكسسوارات أخرى' };
+  }
+  for (const [re, make] of MODEL_RULES) { const m = name.match(re); if (m) { const label = make(m); return { key: modelKey(label), label }; } }
+  // Generic fallback: brand + first model-like token with a number, else brand.
+  const brand = String(p.brand || p.category_name || '').trim();
+  const rest = brand && name.toLowerCase().startsWith(brand.toLowerCase()) ? name.slice(brand.length).trim() : name;
+  const tok = rest.match(/([A-Za-z\u0600-\u06FF]+\s?\d+[A-Za-z]?|\d+[A-Za-z]?)/);
+  const label = (brand ? brand + ' ' : '') + (tok ? tok[1].trim() : 'أخرى');
+  return { key: modelKey(label), label: label.trim() };
+}
+const MODEL_RANK = ['iphone air', 'iphone', 'galaxy z fold', 'galaxy z flip', 'galaxy s', 'galaxy note', 'galaxy a', 'galaxy m', 'galaxy f',
+  'xiaomi', 'redmi note', 'redmi', 'poco', 'oppo find', 'oppo reno', 'oppo a', 'honor magic', 'honor', 'oneplus', 'nothing', 'cmf'];
+function modelsFromProducts(rows) {
+  const map = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const m = modelOf(r);
+    if (!map.has(m.key)) map.set(m.key, { ...m, count: 0 });
+    map.get(m.key).count++;
+  }
+  const rank = label => { const l = label.toLowerCase(); const i = MODEL_RANK.findIndex(r => l.startsWith(r)); return i < 0 ? 99 : i; };
+  const num = label => { const m = label.match(/(\d+)/); return m ? Number(m[1]) : -1; };
+  return [...map.values()].sort((a, b) => rank(a.label) - rank(b.label) || num(b.label) - num(a.label) || b.count - a.count || a.label.localeCompare(b.label));
+}
+
 function facetsFromProducts(rows) {
   const storages = new Map(), colors = new Map(), rams = new Map();
   const add = (m, v) => { const k = String(v).toLowerCase(); if (!m.has(k)) m.set(k, v); };
@@ -1304,4 +1394,5 @@ module.exports = {
   likeEscape, clampLimit, aggregateQty,
   normalizeSearchText, searchTermGroups, buildSearchClause, SEARCH_SYNONYMS,
   ramOf, normRam, validRam, syncRamSpecs, productMatchesFilters, facetsFromProducts, splitList,
+  modelOf, modelsFromProducts,
 };

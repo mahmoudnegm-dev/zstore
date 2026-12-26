@@ -522,3 +522,31 @@ test('cartLines/checkoutQuote: zero-price (price-on-request) lines are invalid',
     [{ id: 21, product_id: 1, color: 'X', storage: '64GB', price: 0, stock: 1, active: 1 }]);
   assert.equal(v0[0].unpriced, true);
 });
+
+const { modelOf, modelsFromProducts } = require('../server/enterprise');
+test('modelOf groups variants under their model', () => {
+  const cases = [
+    ['iPhone 17 Pro Max 256GB', 'iPhone 17'], ['iPhone 16 Plus 128GB', 'iPhone 16'],
+    ['iPhone 13 128GB', 'iPhone 13'], ['iPhone Air 256GB', 'iPhone Air'],
+    ['Samsung Galaxy S25 Ultra 512GB', 'Galaxy S25'], ['Samsung Galaxy A56 256GB', 'Galaxy A56'],
+    ['Samsung Galaxy Z Fold 7 512GB', 'Galaxy Z Fold 7'], ['Samsung Galaxy Z Flip 5 256GB', 'Galaxy Z Flip 5'],
+    ['Xiaomi Redmi Note 14 Pro+ 256GB', 'Redmi Note 14'], ['Xiaomi POCO X7 Pro 512GB', 'POCO X7'],
+    ['Xiaomi 15T Pro 512GB', 'Xiaomi 15T'], ['Xiaomi Redmi 13C 128GB', 'Redmi 13C'],
+    ['OPPO Reno16F 256GB', 'OPPO Reno 16'], ['OPPO A6 Pro 256GB', 'OPPO A6'],
+    ['Realme C85 Pro 256GB', 'Realme C85'], ['Realme 16 Pro+ 256GB', 'Realme 16'],
+    ['HONOR X9e Pro', 'HONOR X9e'], ['HONOR Magic8 Pro', 'HONOR Magic 8'],
+    ['vivo V70 FE 256GB', 'vivo V70'], ['Infinix Note 60 Pro 256GB', 'Infinix Note 60'],
+    ['TECNO Camon 40 Pro 5G', 'TECNO Camon 40'], ['HUAWEI Pura 80 Ultra', 'Huawei Pura 80'],
+    ['OnePlus Nord 5 256GB', 'OnePlus Nord 5'], ['OnePlus 13R 256GB', 'OnePlus 13R'],
+    ['Motorola Edge 60 Fusion 256GB', 'Motorola Edge 60'], ['Nothing Phone (3a) Pro 256GB', 'Nothing Phone (3a)'],
+  ];
+  for (const [name, label] of cases) assert.equal(modelOf({ name }).label, label, name);
+  assert.equal(modelOf({ name: 'جراب MagSafe شفاف iPhone 16 Pro', category_slug: 'accessories' }).label, 'جرابات');
+  assert.equal(modelOf({ name: 'شاشة حماية زجاج Galaxy S24 Ultra', category_slug: 'accessories' }).label, 'شاشات حماية');
+});
+test('modelsFromProducts counts and orders newest first', () => {
+  const rows = ['iPhone 13 128GB', 'iPhone 17 256GB', 'iPhone 17 Pro 256GB', 'iPhone 16 128GB'].map(name => ({ name }));
+  const models = modelsFromProducts(rows);
+  assert.deepEqual(models.map(m => [m.label, m.count]), [['iPhone 17', 2], ['iPhone 16', 1], ['iPhone 13', 1]]);
+  assert.equal(models[0].key, 'iphone-17');
+});

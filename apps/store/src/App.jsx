@@ -1307,6 +1307,27 @@ function ContactPage() {
   </div>;
 }
 
+// Model buttons (iPhone 17 / 16 / 13..., Galaxy S25 / A56...): one button per
+// available model with its count; clicking filters the products on screen.
+function ModelChips({ models, value, onPick, center }) {
+  const { ar } = useLang();
+  if (!models || models.length < 2) return null;
+  const total = models.reduce((s, m) => s + (m.count || 0), 0);
+  return (
+    <div className={'model-chips' + (center ? ' center' : '')} role="group" aria-label={ar ? 'فلترة بالموديل' : 'Filter by model'}>
+      <button type="button" className={'model-chip' + (!value ? ' on' : '')} aria-pressed={!value} onClick={() => onPick('')}>
+        {ar ? 'الكل' : 'All'}<small>{total}</small>
+      </button>
+      {models.map(m => (
+        <button type="button" key={m.key} className={'model-chip' + (value === m.key ? ' on' : '')} aria-pressed={value === m.key}
+          onClick={() => onPick(value === m.key ? '' : m.key)}>
+          <bdi>{m.label}</bdi><small>{m.count}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Category() {
   const { slug } = useParams();
   const { cats, pseries } = useShop();
@@ -1319,7 +1340,10 @@ function Category() {
     description: ar ? `كل أجهزة ${catName} المتاحة في Z.STORE بأسعارها وضمانها الرسمي، مع المواصفات وصور الألوان.` : `Every ${catName} device at Z.STORE with prices, specs, colour photos and a genuine warranty.`,
     jsonLd: cat ? breadcrumbs([{ name: ar ? 'الرئيسية' : 'Home', path: '/' }, { name: catName, path: '/c/' + slug }]) : undefined,
   });
-  const [d, retry] = useFetch('/products?limit=60&category=' + encodeURIComponent(slug));
+  const [sp, setSp] = useSearchParams();
+  const model = sp.get('model') || '';
+  const pickModel = k => { const n = new URLSearchParams(sp); k ? n.set('model', k) : n.delete('model'); setSp(n); };
+  const [d, retry] = useFetch('/products?limit=60&category=' + encodeURIComponent(slug) + (model ? '&model=' + encodeURIComponent(model) : ''));
   const loc = useLocation();
   const series = useMemo(() => d && d !== 'error' && Array.isArray(d.items) ? groupSeries(d.items, slug) : [], [d, slug]);
   const blocks = useMemo(() => {
@@ -1336,16 +1360,27 @@ function Category() {
   return (
     <>
       <BrandHero slug={slug} title={heroOf(slug, cat, t, ar).title} subtitle={heroOf(slug, cat, t, ar).sub} />
-      {blocks.length > 0 && <div className="chips container">{[...new Map(blocks.map(s => [pseries(s.name), s])).values()].map(s => <a key={s.key} href={`#${s.key}`} onClick={e => { e.preventDefault(); document.getElementById(s.key)?.scrollIntoView({ behavior: 'smooth' }); }}>{pseries(s.name)}</a>)}</div>}
+      <div className="container">
+        <ModelChips center models={d && d !== 'error' ? d.models : []} value={model} onPick={pickModel} />
+      </div>
       <Loader s={d} retry={retry} skel>{d && d !== 'error' && <>
         <div className="container">
-          <div className="series-head"><h2>{t('all_products')}</h2></div>
-          {(d.items || []).length ? <Carousel label={t('all_products')}>{d.items.map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="card" style={{ padding: 40, textAlign: 'center' }}>{t('no_products_cat')}</div>}
-          {blocks.map(s => (
-            <div key={s.key} id={s.key} className="series-block">
-              <div className="series-head"><h2 dir="auto">{pseries(s.name)}</h2></div>
-              <div className="panel"><h3 dir="auto">{pseries(s.name)}</h3><Carousel label={pseries(s.name)}>{s.list.map(p => <PanelItem key={p.id} p={p} />)}</Carousel></div>
-            </div>))}
+          {model ? <>
+            <div className="series-head"><h2 dir="auto">{(d.models || []).find(m => m.key === model)?.label || model}</h2>
+              <span className="muted">{t('n_products', { n: d.total })}</span></div>
+            {(d.items || []).length
+              ? <div className="grid">{d.items.map(p => <ProductCard key={p.id} p={p} />)}</div>
+              : <div className="card empty-state"><h2>{t('no_results')}</h2><p className="muted">{t('no_results_sub')}</p>
+                  <button type="button" className="btn" onClick={() => pickModel('')}>{ar ? 'عرض كل الموديلات' : 'Show all models'}</button></div>}
+          </> : <>
+            <div className="series-head"><h2>{t('all_products')}</h2></div>
+            {(d.items || []).length ? <Carousel label={t('all_products')}>{d.items.map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="card" style={{ padding: 40, textAlign: 'center' }}>{t('no_products_cat')}</div>}
+            {blocks.map(s => (
+              <div key={s.key} id={s.key} className="series-block">
+                <div className="series-head"><h2 dir="auto">{pseries(s.name)}</h2></div>
+                <div className="panel"><h3 dir="auto">{pseries(s.name)}</h3><Carousel label={pseries(s.name)}>{s.list.map(p => <PanelItem key={p.id} p={p} />)}</Carousel></div>
+              </div>))}
+          </>}
         </div>
         <div style={{ height: 40 }} />
       </>}</Loader>
@@ -1392,7 +1427,7 @@ function Products() {
   const [view, setView] = useState(() => { try { return localStorage.getItem('zs_view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } });
   const pickView = v => { setView(v); try { localStorage.setItem('zs_view', v); } catch (_) {} };
   const get = k => sp.get(k) || '';
-  const set = (k, v) => { const n = new URLSearchParams(sp); v ? n.set(k, v) : n.delete(k); n.delete('offset'); setSp(n); };
+  const set = (k, v) => { const n = new URLSearchParams(sp); v ? n.set(k, v) : n.delete(k); n.delete('offset'); if (k === 'category' || k === 'brand') n.delete('model'); setSp(n); };
   const setRange = (min, max) => { const n = new URLSearchParams(sp); min ? n.set('min', min) : n.delete('min'); max ? n.set('max', max) : n.delete('max'); n.delete('offset'); setSp(n); };
   // Storage / colour / RAM filters are server-side (see /products params +
   // facets in the response); RAM options appear only when specs carry RAM.
@@ -1415,6 +1450,8 @@ function Products() {
           <button type="button" key={c.id} className={'cat-chip' + (get('category') === c.slug ? ' on' : '')} aria-pressed={get('category') === c.slug} onClick={() => set('category', get('category') === c.slug ? '' : c.slug)}>{pcat(c)}</button>
         ))}
       </div>
+      {(get('category') || get('brand') || get('model')) && data && data !== 'error' &&
+        <ModelChips models={data.models} value={get('model')} onPick={k => set('model', k)} />}
     <div className="shop-layout">
       <aside className="card filters">
         <div><label htmlFor="f-q">{t('f_search')}</label><input id="f-q" className="input" defaultValue={get('q')} key={get('q')} onKeyDown={e => e.key === 'Enter' && set('q', e.target.value)} placeholder={t('f_search_ph')} /></div>
