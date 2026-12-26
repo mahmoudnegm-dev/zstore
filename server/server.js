@@ -1378,7 +1378,7 @@ pub.get('/products', async (req, res) => {
       p.push(ram, `"k"[[:space:]]*:[[:space:]]*"(ram|memory|الرام|الذاكرة العشوائية)"[^}]*"v"[[:space:]]*:[[:space:]]*"[^"]*${gb}[[:space:]]*(gb|جيجا)`);
     }
   }
-  const sort = { price_asc: 'p.price<=0, p.price ASC', price_desc: 'p.price DESC', // unpriced last when sorting low->high newest: 'p.id DESC', name: 'p.name' }[q.sort] || 'p.featured DESC, p.id DESC';
+  const sort = { price_asc: 'p.price<=0, p.price ASC', price_desc: 'p.price DESC', newest: 'p.id DESC', name: 'p.name' }[q.sort] || 'p.featured DESC, p.id DESC'; // unpriced last when sorting low->high
   const lim = enterprise.clampLimit(q.limit, 24, 60), off = Math.max(int(q.offset, 0), 0);
   const from = `FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${w.join(' AND ')}`;
   const total = (await db.get(`SELECT COUNT(*) n ${from}`, ...p)).n;
