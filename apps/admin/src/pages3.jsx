@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from './icons.jsx';
 import { api, money, dt } from './api.js';
-import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm } from './ui.jsx';
+import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm, DateField } from './ui.jsx';
 
 /* Enterprise admin sections: offers/coupons, reviews moderation, homepage
    sections, stock alerts, bulk product import. Backend contract:
@@ -125,8 +125,8 @@ function Offers() {
             <Field label="نوع الخصم"><select className="input" value={form.discount_type} onChange={e => set('discount_type', e.target.value)}><option value="percent">نسبة %</option><option value="fixed">مبلغ ثابت (ج.م)</option></select></Field>
             <Field label={form.discount_type === 'fixed' ? 'قيمة الخصم (ج.م)' : 'نسبة الخصم %'}><input className="input" type="number" min="0" step="any" value={form.discount_value} onChange={e => set('discount_value', e.target.value)} /></Field>
             <Field label="الأولوية (الأعلى يظهر أولاً)"><input className="input" type="number" value={form.priority} onChange={e => set('priority', e.target.value)} /></Field>
-            <Field label="يبدأ في"><input className="input" type="datetime-local" value={form.starts_at} onChange={e => set('starts_at', e.target.value)} /></Field>
-            <Field label="ينتهي في"><input className="input" type="datetime-local" value={form.ends_at} onChange={e => set('ends_at', e.target.value)} /></Field>
+            <Field label="يبدأ في"><DateField type="datetime-local" value={form.starts_at} onChange={v => set('starts_at', v)} /></Field>
+            <Field label="ينتهي في"><DateField type="datetime-local" value={form.ends_at} onChange={v => set('ends_at', v)} /></Field>
             <Field label="الماركة (اختياري)"><input className="input" value={form.brand} onChange={e => set('brand', e.target.value)} placeholder="مثال: Samsung" /></Field>
             <Field label="القسم (اختياري)"><select className="input" value={form.category_id} onChange={e => set('category_id', e.target.value)}><option value="">— كل الأقسام —</option>{(arr(cats) || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
             <Field label="المنتجات المشمولة (اختياري — Ctrl للتحديد المتعدد)" full>
@@ -571,12 +571,13 @@ export function BulkProducts() {
     <div className="card" style={{ padding: 16 }}>
       <h3 style={{ marginTop: 0 }}>إضافة منتجات بالجملة</h3>
       <p className="muted" style={{ marginTop: 0 }}>
-        الصق بيانات CSV أو TSV (من إكسل مباشرة) مع صف عناوين، أو JSON كمصفوفة منتجات. الأعمدة المدعومة:
+        ارفع ملف CSV أو الصق بيانات CSV أو TSV (من إكسل مباشرة) مع صف عناوين، أو JSON كمصفوفة منتجات. الأعمدة المدعومة:
         {' '}<bdi>{BULK_COLS.join(', ')}</bdi> — وعمود <bdi>image</bdi> (أو <bdi>image_url</bdi>) يقبل رابط صورة مباشر لكل منتج، وعمود <bdi>ram</bdi> (الرام) بيغذّي فلتر الرام في الموقع (مثال: <bdi>8GB</bdi>). العناوين العربية مدعومة أيضاً (الاسم، الماركة، السعر، الرام...).
       </p>
       <div className="tools" style={{ marginBottom: 12 }}>
         <button className="btn ghost" onClick={downloadTemplate}><Icon n="download" size={15} /> تنزيل قالب CSV</button>
         <button className="btn ghost" onClick={() => setText(BULK_EXAMPLE)}>تعبئة مثال</button>
+        <label className="btn ghost" style={{ cursor: 'pointer' }}>📂 رفع ملف CSV<input type="file" accept=".csv,.tsv,.txt,.json,text/csv,application/json" hidden aria-label="رفع ملف منتجات CSV" onChange={async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 2 * 1024 * 1024) return toast('الملف أكبر من 2MB', true); setText(await f.text()); setResult(null); toast('تم تحميل الملف: ' + f.name); }} /></label>
         {text && <button className="btn ghost" onClick={() => { setText(''); setResult(null); }}>مسح</button>}
       </div>
       <textarea className="input bulk-input" dir="ltr" rows={10} aria-label="بيانات المنتجات بالجملة" value={text} onChange={e => setText(e.target.value)}

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Icon from './icons.jsx';
 import { api, money, dt } from './api.js';
-import { useLoad, useDebounced, Table, Modal, Field, CrudPage, useToast, useConfirm, ImageInput, EmptyState } from './ui.jsx';
+import { useLoad, useDebounced, Table, Modal, Field, CrudPage, useToast, useConfirm, ImageInput, EmptyState, DateField } from './ui.jsx';
 
 /* ---------------- Products ---------------- */
 const CONDITIONS = [['new', 'جديد'], ['used', 'مستعمل'], ['refurbished', 'مجدد']];
@@ -110,14 +110,19 @@ export function POS({ me }) {
     <div className="pos">
       <div className="card" style={{ padding: 14 }}>
         <input className="input" autoFocus aria-label="بحث المنتجات" placeholder="بحث بالاسم أو الباركود أو IMEI ثم Enter" value={q} onChange={e => setQ(e.target.value)} onKeyDown={barcode} />
-        <div className="pos-filters" aria-label="فلترة سريعة بالبراند">
-          <button type="button" className={'chip' + (!brandF ? ' on' : '')} onClick={() => { setBrandF(''); setModelF(''); }}>كل البراندات</button>
-          {brands.map(b => <button key={b} type="button" className={'chip' + (brandF === b ? ' on' : '')} onClick={() => { setBrandF(brandF === b ? '' : b); setModelF(''); }}>{b}</button>)}
+        <div className="pos-selects">
+          <label className="pos-sel"><span>البراند ▾</span>
+            <select className="input" aria-label="اختر البراند" value={brandF} onChange={e => { setBrandF(e.target.value); setModelF(''); }}>
+              <option value="">كل البراندات</option>
+              {brands.map(b => <option key={b} value={b}>{b} ({allProds.filter(p => p.brand === b).length})</option>)}
+            </select></label>
+          <label className="pos-sel"><span>الموديل ▾</span>
+            <select className="input" aria-label="اختر الموديل" value={modelF} disabled={!brandF} onChange={e => setModelF(e.target.value)}>
+              <option value="">{brandF ? 'كل موديلات ' + brandF : 'اختر البراند أولاً'}</option>
+              {models.map(([m, n]) => <option key={m} value={m}>{m} ({n})</option>)}
+            </select></label>
+          {(brandF || modelF) && <button type="button" className="btn ghost sm pos-clear" onClick={() => { setBrandF(''); setModelF(''); }}>مسح الفلتر ✕</button>}
         </div>
-        {brandF && <div className="pos-filters" aria-label="فلترة بالموديل">
-          <button type="button" className={'chip gold' + (!modelF ? ' on' : '')} onClick={() => setModelF('')}>كل الموديلات</button>
-          {models.map(([m, n]) => <button key={m} type="button" className={'chip gold' + (modelF === m ? ' on' : '')} onClick={() => setModelF(modelF === m ? '' : m)}>{m} ({n})</button>)}
-        </div>}
         {err && <div className="err">{err}</div>}
         <div className="pos-items" style={{ marginTop: 12 }}>{prods && !shown.length && <EmptyState icon="phone" title="لا توجد منتجات مطابقة" hint="جرّب اسماً أو باركوداً آخر" />}{shown.map(p => <button key={p.id} className={'pos-item' + (p.stock <= 0 ? ' out' : '')} onClick={() => addProd(p)}><b style={{ display: 'block', fontSize: '.88rem' }}>{p.name}</b><span className="gold">{money(p.price)}</span><div className="muted" style={{ fontSize: '.75rem' }}>مخزون: {p.stock}{p.track_imei ? ' · IMEI' : ''}</div></button>)}</div>
       </div>
@@ -221,7 +226,7 @@ export function Sales({ me }) {
   const view = async r => { try { setInv(await api('/sales/' + r.id)); } catch (e) { toast(e.message, true); } };
   const doVoid = r => { setReason(''); ask(<div>إلغاء الفاتورة {r.invoice_no} وإرجاع المخزون؟<input className="input" style={{ marginTop: 10 }} placeholder="سبب الإلغاء" aria-label="سبب الإلغاء" onChange={e => setReason(e.target.value)} /></div>, async () => { try { await api(`/sales/${r.id}/void`, { method: 'POST', body: { reason: reasonRef.current } }); toast('تم الإلغاء'); reload(); } catch (e) { toast(e.message, true); } }); };
   return <>
-    <div className="tools"><input className="input" placeholder="رقم فاتورة / عميل" value={q} onChange={e => setQ(e.target.value)} /><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></div>
+    <div className="tools"><input className="input" placeholder="رقم فاتورة / عميل" value={q} onChange={e => setQ(e.target.value)} /><DateField type="date" value={from} onChange={v => setFrom(v)} /><DateField type="date" value={to} onChange={v => setTo(v)} /></div>
     {err && <div className="err">{err}</div>}
     <Table rows={rows} empty="لا توجد فواتير مطابقة — جرّب تغيير البحث أو الفترة" cols={[{ h: 'الفاتورة', k: 'invoice_no' }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'العميل', r: r => r.customer_name || 'نقدي' }, { h: 'الإجمالي', num: true, r: r => money(r.total) }, { h: 'المتبقي', num: true, r: r => r.total > r.paid && r.status === 'completed' ? <span className="badge bad">{money(r.total - r.paid)}</span> : '—' }, { h: 'الحالة', r: r => r.status === 'void' ? <span className="badge bad">ملغاة</span> : <span className="badge ok">مكتملة</span> }, { h: '', r: r => <div className="row2"><button className="btn ghost sm" onClick={() => view(r)}>عرض</button>{canVoid && r.status === 'completed' && <button className="btn ghost sm" onClick={() => doVoid(r)}>إلغاء</button>}</div> }]} />
     {inv && <Invoice inv={inv} onClose={() => setInv(null)} />}{el}

@@ -662,3 +662,19 @@ html[dir=ltr] .switch input:checked + .switch-ui::after{transform:translateX(22p
 .pos-filters .chip{flex:0 0 auto;min-height:40px;padding:8px 16px;border-radius:999px;border:1px solid var(--border,#333);background:transparent;color:inherit;font-weight:700;cursor:pointer}
 .pos-filters .chip.on{background:#111;color:#e8c14a;border-color:#e8c14a}
 .pos-filters .chip.gold.on{background:#e8c14a;color:#111}
+
+/* POS compact brand/model dropdowns + global no-overflow audit */
+html,body{overflow-x:clip;max-width:100%}
+*,*::before,*::after{box-sizing:border-box}
+img,video,canvas,svg{max-width:100%}
+.pos-selects{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;margin-top:10px;align-items:end}
+.pos-sel{display:grid;gap:4px;min-width:0;font-size:.82rem;font-weight:700}
+.pos-sel select{width:100%;min-width:0;min-height:44px;cursor:pointer}
+.pos-clear{min-height:44px;white-space:nowrap}
+@media(max-width:560px){.pos-selects{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pos-clear{grid-column:1/-1}}
+.pos,.pos>*{min-width:0}
+.date-field{display:inline-flex;gap:6px;align-items:center;max-width:100%}
+.date-field input{min-width:0}
+.date-btn{min-height:40px;flex:0 0 auto}
+.tools{flex-wrap:wrap;max-width:100%}
+.tbl-wrap{overflow-x:auto;max-width:100%}

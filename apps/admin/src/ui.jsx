@@ -39,6 +39,17 @@ export function Modal({ title, onClose, children, footer, wide }) {
   );
 }
 
+/* Date/datetime with an explicit calendar button (day/month/year picker)
+ * so the admin never types a date by hand. */
+export function DateField({ value, onChange, type = 'date', label }) {
+  const ref = useRef(null);
+  const open = () => { const el = ref.current; if (!el) return; try { el.showPicker ? el.showPicker() : el.focus(); } catch (_) { el.focus(); } };
+  return <span className="date-field">
+    <input ref={ref} className="input" type={type} lang="ar-EG" aria-label={label || 'اختر التاريخ'} value={value ?? ''} onChange={e => onChange(e.target.value)} onClick={open} />
+    <button type="button" className="btn ghost sm date-btn" aria-label="فتح التقويم لاختيار اليوم والشهر والسنة" title="اختر من التقويم 📅" onClick={open}>📅</button>
+  </span>;
+}
+
 export function Field({ label, children, full }) {
   const id = useId();
   const child = React.isValidElement(children) && ['input', 'select', 'textarea'].includes(children.type) && !children.props.id
@@ -191,6 +202,7 @@ export function CrudPage({ path, title, columns, fields, defaults = {}, search =
                 : f.t === 'image' ? <ImageInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
                 : f.t === 'gallery' ? <GalleryInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
                 : f.t === 'video' ? <VideoInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
+                : (f.t === 'date' || f.t === 'datetime-local') ? <DateField type={f.t} label={f.l} value={form[f.k] ?? ''} onChange={v => setForm({ ...form, [f.k]: v })} />
                 : <input className="input" type={f.t || 'text'} step={f.t === 'number' ? 'any' : undefined} value={form[f.k] ?? ''} onChange={e => setForm({ ...form, [f.k]: e.target.value })} dir={f.ltr ? 'ltr' : undefined} />}
             </Field>))}</div>
         </Modal>

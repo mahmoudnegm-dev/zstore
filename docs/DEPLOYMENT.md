@@ -38,3 +38,10 @@ To reset the admin password:
    project and redeploy again. Leaving them set is idempotent (later boots
    are a no-op once applied), but a live reset secret in env is still a
    standing credential and must not stay there.
+
+## Daily auto-backup (Vercel Cron)
+`vercel.json` schedules `GET /api/cron/backup` daily 01:00 UTC. Set `CRON_SECRET`
+(any long random value) in the API project's Production env vars; Vercel sends it
+as a Bearer token and the endpoint rejects anything else. A lazy catch-up also
+runs on the first admin dashboard request of the day. Only the latest 5 automatic
+copies are kept; older automatic copies are deleted, manual ones never are.

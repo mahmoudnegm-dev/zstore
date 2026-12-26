@@ -1237,6 +1237,7 @@ app.put('/api/settings', P('settings'), h(async (req, res) => {
 app.get('/api/logs', P('logs'), async (req, res) => {
   const w = [], p = [];
   if (req.query.q) { w.push(`(username LIKE ?${LIKE_ESC} OR action LIKE ?${LIKE_ESC} OR entity LIKE ?${LIKE_ESC} OR detail LIKE ?${LIKE_ESC})`); const q = likePat(req.query.q, 40); p.push(q, q, q, q); }
+  if (req.query.action) { w.push('action LIKE ?'); p.push(String(req.query.action).replace(/[^a-z_]/g,'').slice(0,30) + '%'); }
   if (isDate(req.query.from)) { w.push('date(created_at)>=?'); p.push(req.query.from); }
   if (isDate(req.query.to)) { w.push('date(created_at)<=?'); p.push(req.query.to); }
   res.json(await db.all(`SELECT * FROM activity_logs ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY id DESC LIMIT ${enterprise.clampLimit(req.query.limit, 300, 1000)}`, ...p));
@@ -1311,11 +1312,27 @@ let lastAuto = '';
 async function autoBackup() {
   const t = today(); if (lastAuto === t) return; lastAuto = t;
   try {
-    if (await db.get("SELECT 1 FROM backups WHERE name LIKE ?", `zstore-${t}%-auto.json.gz`)) return;
-    await makeBackup('auto');
-    for (const b of (await db.all("SELECT id FROM backups WHERE name LIKE '%-auto.json.gz' ORDER BY id DESC LIMIT 100 OFFSET 14"))) await db.run('DELETE FROM backups WHERE id=?', b.id);
-  } catch (e) { lastAuto = ''; console.error('auto backup failed', e.message); }
+    if (await db.get("SELECT 1 FROM backups WHERE name LIKE ?", `zstore-${t}%-auto.json.gz`)) return { skipped: true };
+    const made = await makeBackup('auto');
+    const { pruneList } = require('./backupPolicy');
+    const autos = await db.all("SELECT id,name FROM backups WHERE name LIKE '%-auto.json.gz' ORDER BY id DESC LIMIT 100");
+    const drop = new Set(pruneList(autos.map(b => b.name)));
+    let pruned = 0;
+    for (const b of autos) if (drop.has(b.name)) { await db.run('DELETE FROM backups WHERE id=?', b.id); pruned++; }
+    await log({ user: null, ip: 'system' }, 'auto_backup', 'backup', made.name, { pruned, kept: 5 });
+    return { made: made.name, pruned };
+  } catch (e) { lastAuto = ''; console.error('auto backup failed', e.message); return { error: e.message }; }
 }
+
+/* Vercel Cron (daily): protected by CRON_SECRET bearer token that Vercel
+ * sends automatically when the env var is set. The lazy dashboard catch-up
+ * above covers days the cron cannot run. */
+app.get('/api/cron/backup', h(async (req, res) => {
+  const secret = process.env.CRON_SECRET || '';
+  if (!secret || req.headers.authorization !== 'Bearer ' + secret) throw new HttpError(401, 'غير مصرح');
+  lastAuto = ''; // force today's check even if a warm instance already ran
+  res.json({ ok: true, ...(await autoBackup()) });
+}));
 
 // Catalog seed and versioned migrations (idempotent, settings-keyed). Lazy, once per cold start.
 let catalogRan = false;
@@ -1883,7 +1900,7 @@ async function applyAdminReset() {
     await db.run("UPDATE users SET pass_hash=?, role='admin', active=1, token_version=token_version+1 WHERE id=?", auth.hash(plan.password), u.id);
     id = u.id;
   } else {
-    const r = await db.run('INSERT INTO users(username,name,pass_hash,role,active) VALUES(?,?,?,?,1)', plan.username, 'مدير النظام', auth.hash(plan.password), 'admin');
+    const r = await db.run('INSERT INTO users(username,name,pass_hash,role,active) VALUES(?,?,?,?,1)', plan.username, 'محمد زعويل', auth.hash(plan.password), 'admin');
     id = r.insertId;
   }
   // clear any login lockout for this username so the new password works now
@@ -1925,11 +1942,12 @@ async function bootstrap() {
   try { await db.run('ALTER TABLE reviews ADD COLUMN featured TINYINT NOT NULL DEFAULT 0'); } catch (_) {}
   try { await reconcileOrderBenefitsV2(); } catch (e) { console.error('order benefits reconciliation failed', e.message); }
   await applyAdminReset();
+  try { await db.run("UPDATE users SET name='محمد زعويل' WHERE role='admin' AND name IN ('مدير النظام','محمود نجم','Mahmoud Mohamed Negm','Mahmoud Negm')"); } catch (_) {}
   if (await db.get("SELECT 1 FROM settings WHERE k='bootstrapped'")) { await auth.loadSecret(); return; } // fast path after the first run
   await auth.loadSecret();
   if (!(await db.get('SELECT 1 FROM users LIMIT 1'))) {
     const pw = process.env.ZSTORE_ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
-    await db.run('INSERT INTO users(username,name,pass_hash,role) VALUES(?,?,?,?)', process.env.ZSTORE_ADMIN_USER || 'admin', 'مدير النظام', auth.hash(pw), 'admin');
+    await db.run('INSERT INTO users(username,name,pass_hash,role) VALUES(?,?,?,?)', process.env.ZSTORE_ADMIN_USER || 'admin', 'محمد زعويل', auth.hash(pw), 'admin');
     console.log('\n==============================================\n First run: admin account created\n   username: ' + (process.env.ZSTORE_ADMIN_USER || 'admin') + '\n   password: ' + pw + '\n Change it after first login.\n==============================================\n');
   }
   const defaults = { shop_name: 'Z.STORE', tagline: 'متجر الموبايلات والإلكترونيات', phone: '01220569022', whatsapp: '201220569022', facebook: 'https://www.facebook.com/share/1J5JSoV8NY/', address: '', hours: 'يومياً 10 ص - 11 م', currency: 'ج.م', payment_methods: JSON.stringify(['كاش', 'فودافون كاش', 'إنستا باي', 'فيزا', 'تقسيط']), warranty_policy: 'ضمان على الأجهزة حسب المدة المحددة لكل منتج، ولا يشمل سوء الاستخدام.', repair_info: 'نستقبل أجهزتك للصيانة ونتابع الحالة معك خطوة بخطوة.', footer_text: '', delivery_fee: '0', free_delivery_over: '0', invoice_footer: 'شكراً لتعاملكم معنا', ...enterprise.TICKER_DEFAULTS, ...enterprise.LOYALTY_DEFAULTS };

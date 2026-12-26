@@ -75,3 +75,10 @@ Before real use: change/delete demo users, set a strong admin password, serve ov
 - The cashier discount cap has no settings UI field yet (API:
   `GET/PUT /api/settings` `pos_cashier_max_discount_percent`); returns and
   voids remain manager-gated rather than discount-capped.
+
+## Analytics integrity
+Visitors are real first-party sessions only: bot user-agents (incl. headless,
+crawlers, link-preview fetchers) are rejected, refreshes/double-fires are deduped
+server-side (30s page/product, 60s search), orders are recorded server-side only,
+and no IP or raw session id is stored (salted hash only). Counts cannot be
+inflated by the client beyond one event per session+target per window.

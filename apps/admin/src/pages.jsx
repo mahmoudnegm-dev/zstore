@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from './icons.jsx';
 import { api, money, dt, today, monthStart } from './api.js';
-import { useLoad, useDebounced, Table, Modal, Field, CrudPage, useToast, useConfirm, EmptyState } from './ui.jsx';
+import { useLoad, useDebounced, Table, Modal, Field, CrudPage, useToast, useConfirm, EmptyState, DateField } from './ui.jsx';
 import { TickerSettings } from './pages3.jsx';
 
 const Stat = ({ l, v, c, sub }) => <div className="card stat"><div className="l">{l}</div><div className="v" style={c ? { color: `var(--${c})` } : undefined}>{v}</div>{sub && <div className="muted" style={{ fontSize: '.8rem' }}>{sub}</div>}</div>;
@@ -126,7 +126,7 @@ export function Reports() {
       <h2>Z.STORE — تقرير المبيعات والأرباح</h2>
       <p>الفترة: من {from} إلى {to} · التجميع: {group === 'day' ? 'يومي' : 'شهري'} · أُنشئ في {new Date().toLocaleString('ar-EG')}</p>
     </div>
-    <div className="tools noprint"><Field label="من"><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="إلى"><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>
+    <div className="tools noprint"><Field label="من"><DateField type="date" value={from} onChange={v => setFrom(v)} /></Field><Field label="إلى"><DateField type="date" value={to} onChange={v => setTo(v)} /></Field>
       <Field label="التجميع"><select className="input" value={group} onChange={e => setGroup(e.target.value)}><option value="day">يومي</option><option value="month">شهري</option></select></Field>
       <button className="btn noprint" onClick={() => window.print()}><Icon n="printer" size={16} /> طباعة / حفظ PDF</button></div>
     <div className="tools noprint" style={{ alignItems: 'center' }}>
@@ -207,7 +207,7 @@ export function Content() {
   </>;
 }
 
-export function Backup() {
+export function Backup() { /* daily auto-backup, latest 5 kept */
   const [list, reload, err] = useLoad('/backups');
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -220,6 +220,7 @@ export function Backup() {
     <div className="card" style={{ padding: 14 }} >نسخة احتياطية تلقائية يومياً (آخر 14). النسخ تُحفظ داخل قاعدة البيانات، وننصح بتنزيل نسخة دورياً وحفظها خارج النظام.</div>
     {err && <div className="err" role="alert">{err} <button className="btn ghost sm" onClick={reload}>إعادة المحاولة</button></div>}
     <div className="tools"><button className="btn" disabled={busy} onClick={create}>{busy ? '...' : '+ نسخة احتياطية الآن'}</button><label className="btn ghost">رفع نسخة<input type="file" hidden accept=".gz" onChange={upload} /></label></div>
+    <p className="muted">نسخة تلقائية كل يوم، ويُحتفظ بآخر ٥ نسخ تلقائية فقط والأقدم يُحذف تلقائياً توفيراً للمساحة. النسخ اليدوية لا تُحذف.</p>
     <Table rows={list} cols={[{ h: 'الاسم', r: r => <bdi>{r.name}</bdi> }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'الحجم', r: r => (r.size / 1024).toFixed(1) + ' KB' }, { h: '', r: r => <div className="row2"><a className="btn ghost sm" href={`/api/backups/${encodeURIComponent(r.name)}/download`}>تنزيل</a><button className="btn sm" onClick={() => restore(r)}>استعادة</button><button className="btn ghost sm" onClick={() => del(r)}>حذف</button></div> }]} />
     {el}
   </>;
@@ -228,9 +229,10 @@ export function Backup() {
 export function Logs() {
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
-  const [rows, reload, err] = useLoad(`/logs?limit=300&q=${encodeURIComponent(dq)}`);
+  const [act, setAct] = useState('');
+  const [rows, reload, err] = useLoad(`/logs?limit=300&q=${encodeURIComponent(dq)}${act ? '&action=' + encodeURIComponent(act) : ''}`);
   return <>
-    <div className="tools"><input className="input" placeholder="بحث (مستخدم، عملية، تفاصيل)" aria-label="بحث في السجل" value={q} onChange={e => setQ(e.target.value)} /></div>
+    <div className="tools"><select className="input" style={{ maxWidth: 220 }} aria-label="فلترة بنوع العملية" value={act} onChange={e => setAct(e.target.value)}><option value="">كل العمليات</option>{[['login','تسجيل دخول'],['create','إنشاء'],['update','تعديل'],['delete','حذف'],['backup','نسخ احتياطي'],['auto_backup','نسخ تلقائي'],['restore','استعادة'],['settings','إعدادات'],['sale','بيع'],['order','طلبات']].map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select><input className="input" placeholder="بحث (مستخدم، عملية، تفاصيل)" aria-label="بحث في السجل" value={q} onChange={e => setQ(e.target.value)} /></div>
     {err && <div className="err" role="alert">{err} <button className="btn ghost sm" onClick={reload}>إعادة المحاولة</button></div>}
     <Table rows={rows} cols={[{ h: 'الوقت', r: r => dt(r.created_at) }, { h: 'المستخدم', r: r => <bdi>{r.username}</bdi> }, { h: 'العملية', r: r => <span className="badge">{r.action}</span> }, { h: 'الكيان', r: r => `${r.entity || ''} ${r.entity_id || ''}` }, { h: 'تفاصيل', r: r => <span className="muted" style={{ fontSize: '.8rem' }}>{r.detail}</span> }, { h: 'IP', r: r => <bdi>{r.ip}</bdi> }]} />
   </>;
@@ -247,8 +249,8 @@ export function Analytics() {
   const perVisit = d.visitors ? (d.views / d.visitors).toFixed(1) : '0';
   return <>
     <div className="tools">
-      <Field label="من"><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field>
-      <Field label="إلى"><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>
+      <Field label="من"><DateField type="date" value={from} onChange={v => setFrom(v)} /></Field>
+      <Field label="إلى"><DateField type="date" value={to} onChange={v => setTo(v)} /></Field>
       <button className="btn ghost" onClick={reload}>تحديث</button>
     </div>
     <div className="stats">
