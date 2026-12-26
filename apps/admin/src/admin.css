@@ -656,3 +656,9 @@ html[dir=ltr] .switch input:checked + .switch-ui::after{transform:translateX(22p
   .menu-btn{display:inline-flex}
   .side-close{display:inline-flex}
 }
+
+/* POS quick brand/model filters + touch targets */
+.pos-filters{display:flex;gap:8px;overflow-x:auto;padding:10px 2px 2px;scrollbar-width:thin}
+.pos-filters .chip{flex:0 0 auto;min-height:40px;padding:8px 16px;border-radius:999px;border:1px solid var(--border,#333);background:transparent;color:inherit;font-weight:700;cursor:pointer}
+.pos-filters .chip.on{background:#111;color:#e8c14a;border-color:#e8c14a}
+.pos-filters .chip.gold.on{background:#e8c14a;color:#111}

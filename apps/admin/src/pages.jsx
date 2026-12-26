@@ -25,6 +25,10 @@ export function Dashboard({ me }) {
     ['/offers?new=1', 'tag', 'عرض جديد', 'خصم أو كوبون', 'content'],
     ['/orders', 'cart', 'طلبات الموقع', d.pending_orders ? `${d.pending_orders} طلب جديد` : 'لا طلبات جديدة', 'orders'],
     ['/offers?tab=ticker', 'zap', 'شريط العروض', 'الشريط المتحرك', 'content'],
+    ['/analytics', 'chart', 'تحليلات الموقع', 'زيارات وتحويل حقيقي', 'reports'],
+    ['/content', 'image', 'فيديو / بانر عرض', 'محتوى الموقع', 'content'],
+    ['/inventory', 'box', 'تنبيهات المخزون', d.low_stock ? `${d.low_stock} منتج بيقل` : 'المخزون تمام', 'inventory'],
+    ['/settings', 'settings', 'إعدادات الموقع', 'تواصل وتوصيل ودفع', 'settings'],
   ].filter(a => canDo(me, a[4]));
   return <>
     {quick.length > 0 && (
@@ -165,13 +169,13 @@ export function Settings() {
   if (!form) return <div className="spinner" />;
   /* Ticker keys have their own card/save below — strip them here so a stale
      form copy can never overwrite a just-saved ticker. */
-  const save = async () => { const cap = form.pos_cashier_max_discount_percent === '' || form.pos_cashier_max_discount_percent == null ? NaN : Number(form.pos_cashier_max_discount_percent); if (!Number.isFinite(cap) || cap < 0 || cap > 100) return toast('حد خصم الكاشير نسبة بين 0 و100', true); try { const { ticker_enabled, ticker_items, ticker_speed, ticker, loyalty, branches, ...rest } = form; await api('/settings', { method: 'PUT', body: { ...rest, payment_methods: form.payment_methods.split('\n').map(x => x.trim()).filter(Boolean) } }); toast('تم الحفظ'); reload(); } catch (e) { toast(e.message, true); } };
+  const save = async () => { const cap = form.pos_cashier_max_discount_percent === '' || form.pos_cashier_max_discount_percent == null ? NaN : Number(form.pos_cashier_max_discount_percent); if (!Number.isFinite(cap) || cap < 0 || cap > 100) return toast('حد خصم الكاشير نسبة بين 0 و100', true); try { const { ticker_enabled, ticker_items, ticker_speed, ticker, loyalty, branches, ...rest } = form; await api('/settings', { method: 'PUT', body: { ...rest, payment_methods: form.payment_methods.split('\n').map(x => x.trim()).filter(Boolean) } }); toast('تم حفظ الإعدادات بنجاح — ظهرت في الموقع فوراً'); reload(); } catch (e) { toast(e.message, true); } };
   const F = (k, l, t) => <Field label={l} full={t === 'textarea'}>{t === 'textarea' ? <textarea className="input" rows={3} value={form[k] || ''} onChange={e => setForm({ ...form, [k]: e.target.value })} /> : <input className="input" value={form[k] || ''} onChange={e => setForm({ ...form, [k]: e.target.value })} />}</Field>;
   return <>
     <div className="card" style={{ padding: 18 }}><h3 style={{ marginTop: 0 }}>إعدادات المحل</h3>
       <div className="fgrid">{F('shop_name', 'اسم المحل')}{F('tagline', 'الشعار النصي')}{F('phone', 'الهاتف')}{F('whatsapp', 'واتساب (بصيغة دولية 2010...)')}{F('address', 'العنوان')}{F('hours', 'ساعات العمل')}{F('currency', 'العملة')}{F('facebook', 'فيسبوك')}{F('instagram', 'انستجرام')}{F('tiktok', 'تيك توك')}
         <Field label="طرق الدفع (واحدة في كل سطر)" full><textarea className="input" rows={4} value={form.payment_methods} onChange={e => setForm({ ...form, payment_methods: e.target.value })} /></Field>
-        {F('warranty_policy', 'سياسة الضمان', 'textarea')}{F('repair_info', 'نص صفحة الصيانة', 'textarea')}{F('footer_text', 'نص الفوتر')}{F('invoice_footer', 'تذييل الفاتورة')}
+        {F('seo_title', 'عنوان الموقع في جوجل (SEO)')}{F('seo_description', 'وصف الموقع في جوجل', 'textarea')}<Field label="حد تنبيه نقص المخزون (تنبيه عند الوصول لهذا العدد أو أقل)"><input className="input" type="number" min="0" max="100" dir="ltr" value={form.low_stock_threshold ?? '2'} onChange={e => setForm({ ...form, low_stock_threshold: e.target.value })} /></Field><Field label="رسوم التوصيل (ج.م)"><input className="input" type="number" step="any" min="0" dir="ltr" value={form.delivery_fee ?? '0'} onChange={e => setForm({ ...form, delivery_fee: e.target.value })} /></Field><Field label="توصيل مجاني فوق (ج.م، 0 = إيقاف)"><input className="input" type="number" step="any" min="0" dir="ltr" value={form.free_delivery_over ?? '0'} onChange={e => setForm({ ...form, free_delivery_over: e.target.value })} /></Field>{F('warranty_policy', 'سياسة الضمان', 'textarea')}{F('repair_info', 'نص صفحة الصيانة', 'textarea')}{F('footer_text', 'نص الفوتر')}{F('invoice_footer', 'تذييل الفاتورة')}
         <Field label="استبدال نقاط الولاء عند الشراء"><select className="input" value={form.loyalty_redeem_enabled ?? '1'} onChange={e => setForm({ ...form, loyalty_redeem_enabled: e.target.value })}><option value="1">مفعّل</option><option value="0">موقوف</option></select></Field>
         <Field label="قيمة النقطة عند الاستبدال (ج.م)"><input className="input" type="number" step="any" min="0" dir="ltr" value={form.loyalty_point_value ?? '1'} onChange={e => setForm({ ...form, loyalty_point_value: e.target.value })} /></Field>
         <Field label="الحد الأقصى للاستبدال (% من قيمة الطلب بعد العروض)"><input className="input" type="number" step="any" min="0" max="100" dir="ltr" value={form.loyalty_max_redeem_percent ?? '20'} onChange={e => setForm({ ...form, loyalty_max_redeem_percent: e.target.value })} /></Field>
@@ -255,6 +259,20 @@ export function Analytics() {
       <Stat l="الأكثر مبيعاً" v={<span className="name">{d.best_sellers[0] ? d.best_sellers[0].name : '—'}</span>} sub={d.best_sellers[0] ? `${d.best_sellers[0].qty} قطعة` : ''} />
       <Stat l="الأكثر طلباً من الموقع" v={<span className="name">{d.most_requested[0] ? d.most_requested[0].name : '—'}</span>} sub={d.most_requested[0] ? `${d.most_requested[0].qty} طلب` : ''} />
     </div>
+    {d.funnel && <><h3 style={{ marginTop: 22 }}>رحلة العميل في الموقع (أحداث حقيقية)</h3>
+    <div className="stats">
+      <Stat l="مشاهدات منتجات" v={d.funnel.product_views} />
+      <Stat l="عمليات بحث" v={d.funnel.searches} />
+      <Stat l="أضيف للسلة" v={d.funnel.add_to_cart} sub={`${d.funnel.view_to_cart_pct}% من مشاهدات المنتجات`} />
+      <Stat l="بدأ إتمام الشراء" v={d.funnel.checkout_start} sub={`${d.funnel.cart_to_checkout_pct}% من السلة`} />
+      <Stat l="طلبات الموقع" v={d.orders_count ?? d.funnel.orders} c="gold" sub={money(d.orders_revenue || 0)} />
+      <Stat l="نسبة التحويل" v={`${d.funnel.visitor_conversion_pct}%`} c="gold" sub="طلبات ÷ زوار" />
+    </div>
+    <div className="grid2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))', gap: 16, marginTop: 16 }}>
+      <div><h3>البراندات الأكثر زيارة</h3><Table rows={d.top_brands || []} empty="لا توجد زيارات براندات بعد" cols={[{ h: 'البراند', k: 'brand' }, { h: 'مشاهدات', num: true, k: 'views' }, { h: 'زوار', num: true, k: 'visitors' }]} /></div>
+      <div><h3>الموديلات الأكثر زيارة</h3><Table rows={d.top_models || []} empty="لا توجد زيارات موديلات بعد" cols={[{ h: 'الموديل', k: 'model' }, { h: 'البراند', k: 'brand' }, { h: 'مشاهدات', num: true, k: 'views' }]} /></div>
+      <div><h3>الأكثر إضافة للسلة</h3><Table rows={d.cart_products || []} empty="لا إضافات للسلة بعد" cols={[{ h: 'المنتج', k: 'name' }, { h: 'مرات الإضافة', num: true, k: 'adds' }]} /></div>
+    </div></>}
     <div className="card"><h3 style={{ margin: '14px 16px 0' }}>المشاهدات يومياً</h3>
       <div className="chart" style={{ paddingBottom: 30 }}>{d.daily.length ? d.daily.map(x => <div key={x.day} className="b" title={`${x.day}: ${x.views} مشاهدة · ${x.visitors} زائر`} style={{ height: (x.views / max * 100) + '%' }}><span>{x.day.slice(5)}</span></div>) : <span className="muted">لا توجد بيانات بعد</span>}</div></div>
     <div className="grid2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))', gap: 16, marginTop: 16 }}>
@@ -277,7 +295,7 @@ export function Analytics() {
         { h: 'آخر رسالة', r: r => <span className="muted">{String(r.last_body || '').slice(0, 60)}</span> },
         { h: 'الحالة', r: r => <span className={'badge ' + (r.status === 'open' ? 'warn' : 'ok')}>{r.status === 'open' ? 'مفتوحة' : 'مغلقة'}</span> },
         { h: 'آخر نشاط', r: r => dt(r.last_msg_at || '') }]} /></div>
-    <p className="muted" style={{ marginTop: 14 }}>يبدأ تسجيل زيارات الموقع من لحظة نشر هذا التحديث؛ الأرقام السابقة غير متاحة.</p>
+    <p className="muted" style={{ marginTop: 14 }}>الأرقام حقيقية من الموقع نفسه: الزوار جلسات مجهولة (هاش بدون بيانات شخصية)، البوتات مستبعدة، وتحديث الصفحة خلال 30 ثانية لا يتكرر. أحداث السلة وإتمام الشراء تبدأ من نشر هذا التحديث.</p>
   </>;
 }
 

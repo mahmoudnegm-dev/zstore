@@ -95,7 +95,7 @@ function Shell({ me, onLogout }) {
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
       <aside className={'side' + (open ? ' open' : '')} aria-hidden={false}>
         <div className="logo side-head"><span className="wordmark"><b>Z</b>.STORE</span><button type="button" className="btn ghost sm side-close" onClick={() => setOpen(false)} aria-label="إغلاق القائمة"><Icon n="x" size={17} /></button></div>
-        {groups.map(g => <React.Fragment key={g}>{g !== 'main' && <div className="grp">{g}</div>}{items.filter(n => n[4] === g).map(n => <NavLink key={n[0]} to={'/' + n[0]} end={n[0] === ''}><span><Icon n={n[2]} /></span>{n[1]}{n[0] === 'chats' && badges.chats > 0 && <b className="navbadge">{badges.chats}</b>}{n[0] === 'messages' && badges.messages > 0 && <b className="navbadge">{badges.messages}</b>}</NavLink>)}</React.Fragment>)}
+        {groups.map(g => <React.Fragment key={g}>{g !== 'main' && <div className="grp">{g}</div>}{items.filter(n => n[4] === g).map(n => <NavLink key={n[0]} to={'/' + n[0]} end={n[0] === ''}><span><Icon n={n[2]} /></span>{n[1]}{n[0] === 'chats' && badges.chats > 0 && <b className="navbadge">{badges.chats}</b>}{n[0] === 'messages' && badges.messages > 0 && <b className="navbadge">{badges.messages}</b>}{n[0] === 'orders' && badges.orders > 0 && <b className="navbadge">{badges.orders}</b>}{n[0] === 'inventory' && badges.low_stock > 0 && <b className="navbadge">{badges.low_stock}</b>}{n[0] === 'reviews' && badges.reviews > 0 && <b className="navbadge">{badges.reviews}</b>}{n[0] === 'stock-alerts' && badges.stock_alerts > 0 && <b className="navbadge">{badges.stock_alerts}</b>}</NavLink>)}</React.Fragment>)}
       </aside>
       <div className="main">
         <div className="bar">
@@ -149,7 +149,7 @@ function Notify() {
     const h = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
     document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
   }, []);
-  const total = d && d.counts ? (d.counts.messages || 0) + (d.counts.orders || 0) + (d.counts.chats || 0) : 0;
+  const total = d && d.counts ? (d.counts.messages || 0) + (d.counts.orders || 0) + (d.counts.chats || 0) + (d.counts.low_stock || 0) + (d.counts.reviews || 0) + (d.counts.stock_alerts || 0) : 0;
   useEffect(() => { if (open && total > seen) { setSeen(total); try { localStorage.setItem('zs_notif_seen', String(total)); } catch (_) {} } }, [open, total, seen]);
   const fresh = total - seen;
   return (
@@ -166,7 +166,13 @@ function Notify() {
           <b>محادثة · {c.name}{c.admin_unread ? ` (${c.admin_unread})` : ''}</b><span>{(c.last_body || 'رسالة جديدة').slice(0, 70)}</span><span className="muted">{c.phone || ''}</span></NavLink>).slice(0, 4)}
         {d && (d.messages || []).map(m => <NavLink key={'m' + m.id} to="/messages" className="npitem" onClick={() => setOpen(false)}>
           <b>رسالة جديدة · {m.name}</b><span>{(m.body || '').slice(0, 70)}</span><span className="muted">{m.phone || ''}</span></NavLink>).slice(0, 4)}
-        {d && !total && <div className="empty">لا توجد إشعارات جديدة</div>}
+        {d && (d.low_stock || []).map(x => <NavLink key={'ls' + x.id} to="/inventory" className="npitem" onClick={() => setOpen(false)}>
+          <b>{x.stock <= 0 ? '⛔ خلص من المخزون' : '⚠️ مخزون بيقل'} · {x.name}</b><span>المتاح {x.stock} · حد التنبيه {x.min_stock}</span></NavLink>)}
+        {d && (d.reviews || []).map(r => <NavLink key={'rv' + r.id} to="/reviews" className="npitem" onClick={() => setOpen(false)}>
+          <b>تقييم جديد {r.rating}★ · {r.product_name || ''}</b><span>{String(r.body || '').slice(0, 70)}</span></NavLink>)}
+        {d && (d.stock_alerts || []).map(a => <NavLink key={'sa' + a.id} to="/stock-alerts" className="npitem" onClick={() => setOpen(false)}>
+          <b>عميل مستني توفر · {a.product_name || ''}</b><span>{a.phone}</span></NavLink>)}
+        {d && !total && <div className="empty">لا توجد إشعارات جديدة — كل حاجة تمام ✅</div>}
         <div className="npfoot"><NavLink to="/chats" onClick={() => setOpen(false)}>المحادثات</NavLink><NavLink to="/messages" onClick={() => setOpen(false)}>الرسائل</NavLink><NavLink to="/orders" onClick={() => setOpen(false)}>الطلبات</NavLink></div>
       </div>}
     </div>
@@ -208,6 +214,10 @@ const JUMP_ACTIONS = [
   ['/offers?tab=coupons', 'الكوبونات', 'tag', 'إجراء سريع', 'content', 'كوبون خصم'],
   ['/offers?tab=ticker', 'شريط العروض المتحرك', 'zap', 'إجراء سريع', 'content', 'تيكر شريط متحرك اعلان'],
   ['/bulk-products', 'إضافة منتجات بالجملة', 'inbox', 'إجراء سريع', 'products', 'استيراد csv'],
+  ['/analytics', 'تحليلات الموقع والزيارات', 'chart', 'إجراء سريع', 'reports', 'زيارات تحويل مبيعات'],
+  ['/inventory', 'تنبيهات نقص المخزون', 'box', 'إجراء سريع', 'inventory', 'نواقص خلص مخزون'],
+  ['/content', 'رفع فيديو عرض', 'image', 'إجراء سريع', 'content', 'فيديو بانر عرض'],
+  ['/pos', 'نقطة البيع — فلترة براند وموديل', 'receipt', 'إجراء سريع', 'sales', 'بيع كاشير'], 
 ];
 function JumpSearch({ me, items }) {
   const [q, setQ] = useState('');

@@ -80,7 +80,7 @@ export function useConfirm() {
 
 export function ImageInput({ value, onChange }) {
   const toast = useToast();
-  const ref = useRef();
+  const ref = useRef(); const camRef = useRef();
   const pick = async e => {
     const file = e.target.files[0]; if (!file) return;
     try {
@@ -88,18 +88,31 @@ export function ImageInput({ value, onChange }) {
       if (file.size > 12 * 1024 * 1024) throw new Error('الصورة أكبر من 12MB');
       const data = await resize(file);
       const r = await api('/upload', { method: 'POST', body: { data } });
-      onChange(r.url);
+      onChange(r.url); toast('تم رفع الصورة بنجاح');
     } catch (x) { toast(x.message, true); }
     e.target.value = '';
   };
   return (
-    <div className="row2" style={{ alignItems: 'center' }}>
+    <div className="row2" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
       {value && <img className="thumb" src={value} alt="" />}
       <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pick} />
+      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
       <button type="button" className="btn ghost sm" onClick={() => ref.current.click()}>{value ? 'تغيير الصورة' : 'رفع صورة'}</button>
+      <button type="button" className="btn sm" onClick={() => camRef.current.click()}>📷 تصوير بالكاميرا</button>
+      <input className="input" dir="ltr" placeholder="أو الصق رابط صورة https://..." value={/^https?:/.test(value || '') ? value : ''} onChange={e => onChange(e.target.value.trim())} style={{ minWidth: 180 }} />
       {value && <button type="button" className="btn ghost sm" onClick={() => onChange('')}>حذف</button>}
     </div>
   );
+}
+export function GalleryInput({ value, onChange }) {
+  const list = Array.isArray(value) ? value : [];
+  return <div style={{ display: 'grid', gap: 8 }}>
+    {list.map((u, i) => <div key={i} className="row2" style={{ alignItems: 'center' }}><img className="thumb" src={u} alt="" />
+      <span className="muted" style={{ fontSize: '.8rem', overflow: 'hidden', textOverflow: 'ellipsis' }}>{String(u).slice(0, 60)}</span>
+      <button type="button" className="btn ghost sm" onClick={() => onChange(list.filter((_, j) => j !== i))}>حذف</button></div>)}
+    <ImageInput value="" onChange={u => u && onChange([...list, u])} />
+    <span className="muted" style={{ fontSize: '.8rem' }}>صور إضافية للمنتج: ارفع أو صوّر بالكاميرا أو الصق رابطاً، واحدة واحدة.</span>
+  </div>;
 }
 export function VideoInput({ value, onChange }) {
   const toast = useToast();
@@ -152,7 +165,7 @@ export function CrudPage({ path, title, columns, fields, defaults = {}, search =
   const save = async () => {
     if (busy) return;
     setBusy(true);
-    try { const body = beforeSave ? beforeSave(form) : form; if (form.id) await api(`/${path}/${form.id}`, { method: 'PUT', body }); else await api(`/${path}`, { method: 'POST', body }); setForm(null); reload(); toast('تم الحفظ'); }
+    try { const body = beforeSave ? beforeSave(form) : form; if (form.id) await api(`/${path}/${form.id}`, { method: 'PUT', body }); else await api(`/${path}`, { method: 'POST', body }); setForm(null); reload(); toast(form.id ? `تم تعديل ${title} بنجاح — ظهر في الموقع فوراً` : `تمت إضافة ${title} بنجاح — ظهر في الموقع فوراً`); }
     catch (e) { toast(e.message, true); } finally { setBusy(false); }
   };
   const del = r => ask(`حذف "${r.name || r.title || r.category || r.id}"؟`, async () => { try { await api(`/${path}/${r.id}`, { method: 'DELETE' }); reload(); toast('تم الحذف'); } catch (e) { toast(e.message, true); } });
@@ -176,6 +189,7 @@ export function CrudPage({ path, title, columns, fields, defaults = {}, search =
                 : f.t === 'check' ? <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={!!form[f.k]} onChange={e => setForm({ ...form, [f.k]: e.target.checked ? 1 : 0 })} /> {f.text || 'نعم'}</label>
                 : f.t === 'colorimgs' ? <div style={{ display: 'grid', gap: 10 }}>{String(form.colors || '').split(',').map(x => x.trim()).filter(Boolean).map(c => <div key={c} style={{ display: 'flex', gap: 10, alignItems: 'center' }}><b style={{ minWidth: 90 }}>{c}</b><ImageInput value={(form.cimg || {})[c]} onChange={v => setForm({ ...form, cimg: { ...(form.cimg || {}), [c]: v } })} /></div>)}{!String(form.colors || '').trim() && <span className="muted">اكتب الألوان أولاً في خانة الألوان</span>}</div>
                 : f.t === 'image' ? <ImageInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
+                : f.t === 'gallery' ? <GalleryInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
                 : f.t === 'video' ? <VideoInput value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />
                 : <input className="input" type={f.t || 'text'} step={f.t === 'number' ? 'any' : undefined} value={form[f.k] ?? ''} onChange={e => setForm({ ...form, [f.k]: e.target.value })} dir={f.ltr ? 'ltr' : undefined} />}
             </Field>))}</div>

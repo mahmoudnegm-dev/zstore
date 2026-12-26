@@ -9,6 +9,7 @@ const { colorImages } = require('./color-images');
 const { applyReal } = require('./real-photos');
 const { content, LABEL_AR, RAM_BY_NAME } = require('./content');
 const enterprise = require('./enterprise');
+const analytics = require('./analytics');
 const auth = require('./auth');
 const guards = require('./guards');
 const { requirePerm: P, requireAuth } = auth;
@@ -1144,8 +1145,24 @@ app.get('/api/analytics', P('reports'), h(async (req, res) => {
       (SELECT COUNT(*) FROM chat_messages m WHERE m.chat_id=c.id AND m.author='customer') asked
     FROM chats c ORDER BY COALESCE(c.last_msg_at,c.created_at) DESC LIMIT 8`);
   const assistant = { chats: Number(chatHead.chats || 0), visitors_chatted: Number(chatHead.people || 0), questions: Number(chatMsgs.n || 0), replies: Number(chatReplies.n || 0), open: Number(chatOpen.n || 0), recent: chatRecent };
+  // real funnel events (analytics_events) + orders from the orders table
+  let evCounts = {}, topBrands = [], topModels = [], dailyEvents = [], cartProducts = [];
+  try {
+    for (const r of await db.all("SELECT event, COUNT(*) n FROM analytics_events WHERE date(created_at) BETWEEN ? AND ? GROUP BY event", from, to)) evCounts[r.event] = Number(r.n);
+    topBrands = await db.all("SELECT brand, COUNT(*) views, COUNT(DISTINCT session_hash) visitors FROM analytics_events WHERE brand IS NOT NULL AND brand<>'' AND date(created_at) BETWEEN ? AND ? GROUP BY brand ORDER BY views DESC LIMIT 10", from, to);
+    topModels = await db.all("SELECT model, brand, COUNT(*) views FROM analytics_events WHERE model IS NOT NULL AND model<>'' AND date(created_at) BETWEEN ? AND ? GROUP BY model, brand ORDER BY views DESC LIMIT 10", from, to);
+    dailyEvents = await db.all("SELECT date(created_at) day, event, COUNT(*) n FROM analytics_events WHERE date(created_at) BETWEEN ? AND ? GROUP BY 1,2 ORDER BY 1", from, to);
+    cartProducts = await db.all(`SELECT p.id, p.name, COUNT(*) adds FROM analytics_events e JOIN products p ON p.id=e.product_id
+      WHERE e.event='add_to_cart' AND date(e.created_at) BETWEEN ? AND ? GROUP BY p.id,p.name ORDER BY adds DESC LIMIT 10`, from, to);
+  } catch (_) { /* table created at bootstrap; empty funnel until then */ }
+  const ordHead = await db.get("SELECT COUNT(*) n, COALESCE(SUM(total),0) revenue FROM orders WHERE status<>'cancelled' AND date(created_at) BETWEEN ? AND ?", from, to);
+  if (!evCounts.order) evCounts.order = Number(ordHead.n || 0);
+  const funnel = analytics.funnel(evCounts, Number(head.visitors));
   res.json({ from, to, views: Number(head.views), visitors: Number(head.visitors), by_device: byDevice, top_pages: topPages, sections, top_products: topProducts, daily, best_sellers: best,
-    most_requested: [...requested.values()].sort((a, b) => b.qty - a.qty).slice(0, 10), searches, assistant });
+    most_requested: [...requested.values()].sort((a, b) => b.qty - a.qty).slice(0, 10), searches, assistant,
+    funnel, orders_count: Number(ordHead.n || 0), orders_revenue: Number(ordHead.revenue || 0),
+    top_brands: topBrands, top_models: topModels, daily_events: dailyEvents, cart_products: cartProducts,
+    method: 'أحداث حقيقية من الموقع نفسه؛ الزوار جلسات مجهولة بهاش، البوتات مستبعدة، والتحديث خلال 30 ثانية لا يتكرر' });
 }));
 
 // ---------- admin notifications (new messages / new orders) ----------
@@ -1157,7 +1174,17 @@ app.get('/api/notifications', requireAuth, async (req, res) => {
   const ordCount = auth.can(req.user.role, 'orders') ? (await db.get("SELECT COUNT(*) n FROM orders WHERE status='pending'")).n : 0;
   const chats = canSee ? await db.all("SELECT c.id,c.name,c.phone,c.admin_unread,(SELECT body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) last_body,c.last_msg_at FROM chats c WHERE c.admin_unread>0 ORDER BY COALESCE(c.last_msg_at,c.created_at) DESC LIMIT 6") : [];
   const chatCount = canSee ? Number((await db.get('SELECT COALESCE(SUM(admin_unread),0) n FROM chats')).n || 0) : 0;
-  res.json({ messages, orders, chats, counts: { messages: Number(msgCount), orders: Number(ordCount), chats: chatCount } });
+  const canStock = auth.can(req.user.role, 'inventory') || auth.can(req.user.role, 'products') || auth.can(req.user.role, 'products_view') || auth.can(req.user.role, 'reports');
+  const threshold = Math.max(0, Math.min(100, int(await db.setting('low_stock_threshold', '2'), 2)));
+  const lowStock = canStock ? await db.all('SELECT id,name,stock,min_stock FROM products WHERE active=1 AND (stock<=min_stock OR stock<=?) ORDER BY stock ASC, name LIMIT 8', threshold) : [];
+  const lowCount = canStock ? Number((await db.get('SELECT COUNT(*) n FROM products WHERE active=1 AND (stock<=min_stock OR stock<=?)', threshold)).n || 0) : 0;
+  const outCount = canStock ? Number((await db.get('SELECT COUNT(*) n FROM products WHERE active=1 AND stock<=0')).n || 0) : 0;
+  const reviews = canSee ? await db.all("SELECT r.id,r.name,r.rating,r.body,r.created_at,p.name product_name FROM reviews r LEFT JOIN products p ON p.id=r.product_id WHERE r.status='pending' ORDER BY r.id DESC LIMIT 5").catch(() => []) : [];
+  const reviewCount = canSee ? Number(((await db.get("SELECT COUNT(*) n FROM reviews WHERE status='pending'").catch(() => ({ n: 0 }))).n) || 0) : 0;
+  const stockAlerts = canSee ? await db.all("SELECT a.id,a.phone,a.created_at,p.name product_name FROM stock_alerts a LEFT JOIN products p ON p.id=a.product_id WHERE a.status='pending' ORDER BY a.id DESC LIMIT 5").catch(() => []) : [];
+  const stockAlertCount = canSee ? Number(((await db.get("SELECT COUNT(*) n FROM stock_alerts WHERE status='pending'").catch(() => ({ n: 0 }))).n) || 0) : 0;
+  res.json({ messages, orders, chats, low_stock: lowStock, reviews, stock_alerts: stockAlerts,
+    counts: { messages: Number(msgCount), orders: Number(ordCount), chats: chatCount, low_stock: lowCount, out_stock: outCount, reviews: reviewCount, stock_alerts: stockAlertCount } });
 });
 
 // ---------- settings ----------
@@ -1165,7 +1192,7 @@ app.get('/api/notifications', requireAuth, async (req, res) => {
 // |-separated texts, optional "text::/path" link), ticker_speed (seconds/loop,
 // default 30). Unset keys are served with defaults by tickerSettings(); the
 // parsed `ticker` object rides along for the storefront.
-const PUBLIC_KEYS = ['shop_name', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'facebook', 'instagram', 'tiktok', 'currency', 'warranty_policy', 'payment_methods', 'repair_info', 'footer_text', 'invoice_footer', 'delivery_fee', 'free_delivery_over', 'ticker_enabled', 'ticker_items', 'ticker_speed', 'loyalty_redeem_enabled', 'loyalty_point_value', 'loyalty_max_redeem_percent'];
+const PUBLIC_KEYS = ['shop_name', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'facebook', 'instagram', 'tiktok', 'currency', 'warranty_policy', 'payment_methods', 'repair_info', 'footer_text', 'invoice_footer', 'delivery_fee', 'free_delivery_over', 'ticker_enabled', 'ticker_items', 'ticker_speed', 'loyalty_redeem_enabled', 'loyalty_point_value', 'loyalty_max_redeem_percent', 'seo_title', 'seo_description', 'low_stock_threshold'];
 async function publicSettings() {
   const o = {}; for (const k of PUBLIC_KEYS) o[k] = await db.setting(k, undefined);
   try { o.payment_methods = JSON.parse(o.payment_methods || '[]'); } catch (_) { o.payment_methods = []; }
@@ -1328,15 +1355,31 @@ const pubProduct = (p, full) => {
   return applyReal(o);
 };
 // real visits only: the device is read from the actual user agent, the session id from the browser.
-pub.post('/track', limit(300, 3600e3, { db: true }), h(async (req, res) => {
+pub.post('/track', limit(600, 3600e3, { db: true }), h(async (req, res) => {
   const ua = String(req.headers['user-agent'] || '');
+  if (analytics.isBot(ua)) return res.json({ ok: true, skipped: 'bot' });
   const path = str(req.body.path, 180) || '/';
   const pid = req.body.product_id ? int(req.body.product_id) : null;
-  const sess = str(req.body.sid, 40);
-  const device = /iPad|Tablet|PlayBook|Silk|(Android(?!.*Mobile))/i.test(ua) ? 'tablet' : (/Mobi|iPhone|iPod|Android|Windows Phone/i.test(ua) ? 'mobile' : 'desktop');
+  const sess = str(req.body.sid, 64);
   if (!sess) return res.json({ ok: true, skipped: true });
-  await db.run('INSERT INTO page_views(path,product_id,session,lang,device) VALUES(?,?,?,?,?)', path, pid, sess, req.body.lang === 'en' ? 'en' : 'ar', device);
+  const device = analytics.deviceOf(ua);
+  // dedupe refresh: same session+path within 30s counts once
+  const dup = await db.get("SELECT 1 FROM page_views WHERE session=? AND path=? AND created_at>=DATE_SUB(NOW(),INTERVAL 30 SECOND) LIMIT 1", analytics.hashSession(sess), path);
+  if (!dup) await db.run('INSERT INTO page_views(path,product_id,session,lang,device) VALUES(?,?,?,?,?)', path, pid, analytics.hashSession(sess), req.body.lang === 'en' ? 'en' : 'ar', device);
+  const brand = str(req.body.brand, 80) || null, model = str(req.body.model, 80) || null;
+  await analytics.record(db, { event: 'page_view', path, product_id: pid, brand, model }, sess, ua).catch(() => {});
+  if (pid) await analytics.record(db, { event: 'product_view', path, product_id: pid, brand, model }, sess, ua).catch(() => {});
+  else if (model) await analytics.record(db, { event: 'model_view', path, brand, model }, sess, ua).catch(() => {});
+  else if (brand || path.startsWith('/c/')) await analytics.record(db, { event: 'brand_view', path, brand: brand || path.split('/')[2] || null }, sess, ua).catch(() => {});
   res.json({ ok: true });
+}));
+// funnel events from the storefront (add_to_cart / checkout_start / search)
+pub.post('/events', limit(600, 3600e3, { db: true }), h(async (req, res) => {
+  const ua = String(req.headers['user-agent'] || '');
+  const ev = analytics.cleanEvent(req.body);
+  if (!ev) return res.json({ ok: true, skipped: 'invalid' });
+  const r = await analytics.record(db, ev, str(req.body.sid, 64), ua).catch(() => ({ recorded: false }));
+  res.json({ ok: true, recorded: !!r.recorded });
 }));
 pub.get('/settings', async (req, res) => res.json({ ...(await publicSettings()), branches: await db.all('SELECT id,name,address,phone,map_url,hours FROM branches WHERE active=1 ORDER BY id') }));
 pub.get('/categories', async (req, res) => res.json(await db.all('SELECT c.id,c.name,c.slug,(SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.active=1) count FROM categories c WHERE c.active=1 ORDER BY c.sort,c.id')));
@@ -1686,6 +1729,7 @@ pub.post('/orders', noStore, custAttach, limit(8, 3600e3, { db: true }), h(async
       loyalty_points_earned: points, items: lines,
     };
   });
+  analytics.record(db, { event: 'order', path: '/cart', value: out.total }, str(req.body.sid, 64) || ('order-' + out.id), String(req.headers['user-agent'] || 'Mozilla')).catch(() => {});
   res.json(out);
 }));
 pub.post('/contact', limit(6, 3600e3, { db: true }), h(async (req, res) => {
@@ -1753,8 +1797,8 @@ require('./enterprise').mount({ app, pub, db, P, h, limit, log, HttpError, bad, 
 
 app.use('/api/public', (req, res, next) => {
   if (req.method === 'GET' && /^\/chat/.test(req.path)) return res.setHeader('Cache-Control', 'private, no-store'), next();
-  if (req.method === 'GET' && /^\/(home|categories|settings|pages)/.test(req.path)) res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=300');
-  else if (req.method === 'GET' && req.path.startsWith('/products')) res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=180, stale-while-revalidate=120');
+  if (req.method === 'GET' && /^\/(home|categories|settings|pages)/.test(req.path)) res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=60');
+  else if (req.method === 'GET' && req.path.startsWith('/products')) res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=30, stale-while-revalidate=60');
   next();
 }, pub);
 
@@ -1877,6 +1921,7 @@ async function bootstrap() {
   // under the old model); new orders insert 0 explicitly. Fresh installs get
   // DEFAULT 0 from schema.sql and this ALTER is a no-op duplicate.
   try { await db.run('ALTER TABLE orders ADD COLUMN usage_counted TINYINT NOT NULL DEFAULT 1'); } catch (_) {}
+  try { await db.run('CREATE TABLE IF NOT EXISTS analytics_events(id BIGINT AUTO_INCREMENT PRIMARY KEY, event VARCHAR(30) NOT NULL, path VARCHAR(200), product_id INT NULL, brand VARCHAR(80), model VARCHAR(80), term VARCHAR(120), session_hash VARCHAR(64), device VARCHAR(10), value DOUBLE NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX ix_ae_created(created_at), INDEX ix_ae_event(event,created_at), INDEX ix_ae_prod(product_id,created_at), INDEX ix_ae_sess(session_hash,event,created_at))'); } catch (_) {}
   try { await reconcileOrderBenefitsV2(); } catch (e) { console.error('order benefits reconciliation failed', e.message); }
   await applyAdminReset();
   if (await db.get("SELECT 1 FROM settings WHERE k='bootstrapped'")) { await auth.loadSecret(); return; } // fast path after the first run

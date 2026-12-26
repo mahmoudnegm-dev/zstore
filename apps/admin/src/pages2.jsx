@@ -36,7 +36,7 @@ export function Products({ me }) {
         { k: 'stock', l: 'الكمية المتاحة', t: 'number', hide: f => !!f.track_imei }, { k: 'min_stock', l: 'حد التنبيه', t: 'number' }, { k: 'warranty_months', l: 'الضمان (شهر)', t: 'number' },
         { k: 'condition', l: 'الحالة', t: 'select', opts: CONDITIONS }, { k: 'colors', l: 'الألوان (مفصولة بفاصلة)' }, { k: 'storages', l: 'السعات (مفصولة بفاصلة)' },
         { k: 'ram', l: 'الرام RAM (للفلترة في الموقع)', t: 'select', opts: [['', '— غير محددة —'], ...['2GB', '3GB', '4GB', '6GB', '8GB', '12GB', '16GB', '18GB', '24GB'].map(v => [v, v])] },
-        { k: 'cimg', l: 'صور الألوان (صورة لكل لون، اكتب الألوان أولاً)', t: 'colorimgs', full: true }, { k: 'barcode', l: 'الباركود', ltr: true }, { k: 'sku', l: 'SKU', ltr: true }, { k: 'image', l: 'الصورة الرئيسية', t: 'image' },
+        { k: 'cimg', l: 'صور الألوان (صورة لكل لون، اكتب الألوان أولاً)', t: 'colorimgs', full: true }, { k: 'barcode', l: 'الباركود', ltr: true }, { k: 'sku', l: 'SKU', ltr: true }, { k: 'image', l: 'الصورة الرئيسية (رفع / كاميرا / رابط)', t: 'image', full: true }, { k: 'gal', l: 'صور إضافية للمنتج', t: 'gallery', full: true },
         { k: 'description', l: 'الوصف', t: 'textarea', rows: 4 },
         { k: 'description_en', l: 'الوصف بالإنجليزي (English description)', t: 'textarea', rows: 4, ltr: true },
         { k: 'tags', l: 'الوسوم (مفصولة بفاصلة)', full: true },
@@ -66,6 +66,16 @@ export function POS({ me }) {
   const [branches] = useLoad('/branches');
   const [branch, setBranch] = useState(() => (me && me.branch_id ? String(me.branch_id) : ''));
   const [editPrice, setEditPrice] = useState(-1);
+  const [brandF, setBrandF] = useState(''); const [modelF, setModelF] = useState('');
+  const modelOf = p => { const n = String(p.name || '');
+    const m = n.match(/iPhone\s*(Air|\d{1,2})/i) || n.match(/Galaxy\s*(Z\s*(?:Fold|Flip)\s*\d*|[SANM]\d{1,3})/i) || n.match(/(Redmi\s*Note\s*\d+|Redmi\s*\d+|POCO\s*[A-Z]\d+|Xiaomi\s*\d+|Reno\s*\d+|Honor\s*(?:Magic\s*)?\d+|Realme\s*[A-Z]?\d+|Vivo\s*[A-Z]\d+|Infinix\s*[A-Z]+\s*\d*)/i);
+    if (m) return m[0].replace(/\s+/g, ' ').trim();
+    const t = n.replace(new RegExp('^' + String(p.brand || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').trim().match(/([A-Za-z]+\s?\d+[A-Za-z]?|\d+[A-Za-z]?)/);
+    return t ? t[1].trim() : 'أخرى'; };
+  const allProds = prods || [];
+  const brands = [...new Set(allProds.map(p => p.brand).filter(Boolean))].sort();
+  const models = [...new Map(allProds.filter(p => !brandF || p.brand === brandF).map(p => [modelOf(p), (allProds.filter(x => (!brandF || x.brand === brandF) && modelOf(x) === modelOf(p)).length)])).entries()].sort((a, b) => b[1] - a[1]);
+  const shown = allProds.filter(p => (!brandF || p.brand === brandF) && (!modelF || modelOf(p) === modelF));
   const sub = cart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0);
   const discount = Math.min(Math.max(Number(f.discount) || 0, 0), sub);
   const total = Math.max(sub - discount, 0);
@@ -100,8 +110,16 @@ export function POS({ me }) {
     <div className="pos">
       <div className="card" style={{ padding: 14 }}>
         <input className="input" autoFocus aria-label="بحث المنتجات" placeholder="بحث بالاسم أو الباركود أو IMEI ثم Enter" value={q} onChange={e => setQ(e.target.value)} onKeyDown={barcode} />
+        <div className="pos-filters" aria-label="فلترة سريعة بالبراند">
+          <button type="button" className={'chip' + (!brandF ? ' on' : '')} onClick={() => { setBrandF(''); setModelF(''); }}>كل البراندات</button>
+          {brands.map(b => <button key={b} type="button" className={'chip' + (brandF === b ? ' on' : '')} onClick={() => { setBrandF(brandF === b ? '' : b); setModelF(''); }}>{b}</button>)}
+        </div>
+        {brandF && <div className="pos-filters" aria-label="فلترة بالموديل">
+          <button type="button" className={'chip gold' + (!modelF ? ' on' : '')} onClick={() => setModelF('')}>كل الموديلات</button>
+          {models.map(([m, n]) => <button key={m} type="button" className={'chip gold' + (modelF === m ? ' on' : '')} onClick={() => setModelF(modelF === m ? '' : m)}>{m} ({n})</button>)}
+        </div>}
         {err && <div className="err">{err}</div>}
-        <div className="pos-items" style={{ marginTop: 12 }}>{prods && !prods.length && <EmptyState icon="phone" title="لا توجد منتجات مطابقة" hint="جرّب اسماً أو باركوداً آخر" />}{(prods || []).map(p => <button key={p.id} className={'pos-item' + (p.stock <= 0 ? ' out' : '')} onClick={() => addProd(p)}><b style={{ display: 'block', fontSize: '.88rem' }}>{p.name}</b><span className="gold">{money(p.price)}</span><div className="muted" style={{ fontSize: '.75rem' }}>مخزون: {p.stock}{p.track_imei ? ' · IMEI' : ''}</div></button>)}</div>
+        <div className="pos-items" style={{ marginTop: 12 }}>{prods && !shown.length && <EmptyState icon="phone" title="لا توجد منتجات مطابقة" hint="جرّب اسماً أو باركوداً آخر" />}{shown.map(p => <button key={p.id} className={'pos-item' + (p.stock <= 0 ? ' out' : '')} onClick={() => addProd(p)}><b style={{ display: 'block', fontSize: '.88rem' }}>{p.name}</b><span className="gold">{money(p.price)}</span><div className="muted" style={{ fontSize: '.75rem' }}>مخزون: {p.stock}{p.track_imei ? ' · IMEI' : ''}</div></button>)}</div>
       </div>
       <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h3 style={{ margin: 0 }}>الفاتورة</h3>

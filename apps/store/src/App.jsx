@@ -243,6 +243,14 @@ function Carousel({ children, label, speed = 40 }) {
   );
 }
 
+
+/* First-party analytics beacon (real events, bot-filtered + deduped server-side) */
+export function zsSid() { try { let sid = localStorage.getItem('zs_sid') || ''; if (!sid) { sid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem('zs_sid', sid); } return sid; } catch (_) { return ''; } }
+export function zsEvent(event, extra = {}) {
+  try { fetch('/api/public/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify({ event, path: window.location.pathname, sid: zsSid(), ...extra }) }).catch(() => {}); } catch (_) {}
+}
+
 export default function App() {
   return <LangProvider><Shop /></LangProvider>;
 }
@@ -277,6 +285,8 @@ function Shop() {
       .catch(() => setBoot(b => (b === 'ok' ? 'ok' : 'error')));
   }, []);
   useEffect(load, [load]);
+  useEffect(() => { if (settings && settings.seo_title) document.title = settings.seo_title;
+    if (settings && settings.seo_description) { let m = document.querySelector('meta[name="description"]'); if (!m) { m = document.createElement('meta'); m.name = 'description'; document.head.appendChild(m); } m.content = settings.seo_description; } }, [settings]);
   const notify = useCallback((m, kind) => {
     const id = Math.random().toString(36).slice(2);
     setToasts(list => [...list.slice(-2), { id, m, kind: kind || 'ok' }]);
@@ -284,7 +294,7 @@ function Shop() {
   }, []);
   const cartUI = {
     ...cart,
-    add: (p, qty, color, storage, image, variant) => { if (cart.add(p, qty, color, storage, image, variant) === false) { notify(t('price_on_request'), 'err'); return false; } notify((ar ? 'تمت الإضافة للسلة · ' : 'Added to cart · ') + ((!ar && NAME_EN[p.name]) || p.name)); return true; },
+    add: (p, qty, color, storage, image, variant) => { if (cart.add(p, qty, color, storage, image, variant) === false) { notify(t('price_on_request'), 'err'); return false; } zsEvent('add_to_cart', { product_id: p.id, brand: p.brand || undefined, value: Number(p.price) || undefined }); notify((ar ? 'تمت الإضافة للسلة · ' : 'Added to cart · ') + ((!ar && NAME_EN[p.name]) || p.name)); return true; },
     setQty: (it, qty) => { cart.setQty(it, qty); if (qty <= 0) notify(ar ? 'تم حذف المنتج من السلة' : 'Removed from cart'); },
   };
   const { pathname } = useLocation();
@@ -305,8 +315,11 @@ function Shop() {
   useEffect(() => {
     let sid = ''; try { sid = localStorage.getItem('zs_sid') || ''; if (!sid) { sid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem('zs_sid', sid); } } catch (_) {}
     const pid = (pathname.match(/^\/product\/(\d+)/) || [])[1] || null;
+    const qs = new URLSearchParams(window.location.search);
     fetch('/api/public/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ path: pathname, product_id: pid, sid, lang: document.documentElement.lang, device: window.innerWidth < 760 ? 'mobile' : 'desktop' }) }).catch(() => {});
+      body: JSON.stringify({ path: pathname, product_id: pid, sid, brand: qs.get('brand') || undefined, model: qs.get('model') || undefined, lang: document.documentElement.lang, device: window.innerWidth < 760 ? 'mobile' : 'desktop' }) }).catch(() => {});
+    if (pathname === '/cart') zsEvent('checkout_start', {});
+    if (qs.get('q')) zsEvent('search', { term: qs.get('q') });
   }, [pathname]);
   const value = useMemo(() => ({
     settings: settings || {}, cats, cart: cartUI, notify, account, wishlist, compare, recent,
@@ -1806,7 +1819,7 @@ function Cart() {
         if (!v) { setBusy(false); return; }
         codeToSend = v.code; usedDiscount = v.discount;
       }
-      const o = await api('/orders', { method: 'POST', body: { ...f, ...(codeToSend ? { coupon_code: codeToSend } : {}), ...(redeemPoints > 0 ? { redeem_points: redeemPoints } : {}), items: cart.items.map(i => ({ product_id: i.id, qty: i.qty, color: i.color, storage: i.storage, variant_id: i.variant_id || undefined })) } });
+      const o = await api('/orders', { method: 'POST', body: { ...f, ...(codeToSend ? { coupon_code: codeToSend } : {}), ...(redeemPoints > 0 ? { redeem_points: redeemPoints } : {}), sid: zsSid(), items: cart.items.map(i => ({ product_id: i.id, qty: i.qty, color: i.color, storage: i.storage, variant_id: i.variant_id || undefined })) } });
       const where = f.delivery === 'pickup' ? ((ar ? 'الاستلام: من الفرع ' : 'Pickup: ') + f.branch) : ((ar ? 'التوصيل إلى: ' : 'Delivery to: ') + f.address);
       const disc = Number(o.discount_amount ?? o.discount ?? usedDiscount) || 0;
       const offerDisc = Number(o.offer_discount) || 0;
