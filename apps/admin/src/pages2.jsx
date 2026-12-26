@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Icon from './icons.jsx';
 import { api, money, dt } from './api.js';
-import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm, ImageInput } from './ui.jsx';
+import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm, ImageInput, EmptyState } from './ui.jsx';
 
 /* ---------------- Products ---------------- */
 const CONDITIONS = [['new', 'جديد'], ['used', 'مستعمل'], ['refurbished', 'مجدد']];
 export function Products({ me }) {
+  const toast = useToast();
   const [cats] = useLoad('/categories');
   const [fc, setFc] = useState('');
   const [low, setLow] = useState(false);
@@ -14,7 +15,8 @@ export function Products({ me }) {
   const [specsFor, setSpecs] = useState(null);
   const catOpts = [['', '— بدون —'], ...((cats || []).map(c => [c.id, c.name]))];
   return <>
-    <CrudPage path="products" title="منتج" canEdit={canEdit} defaults={{ condition: 'new', active: 1, warranty_months: 12, min_stock: 2, specs: '' }}
+    <CrudPage path="products" title="منتج" canEdit={canEdit} defaults={{ condition: 'new', active: 1, warranty_months: 12, min_stock: 2, specs: '', ram: '' }}
+      rowActions={(r, reload) => <button className="btn ghost sm" title="نسخ المنتج" onClick={async () => { try { await api(`/products/${r.id}/duplicate`, { method: 'POST', body: {} }); reload(); toast('تم نسخ المنتج'); } catch (e) { toast(e.message, true); } }}><Icon n="copy" size={14} /> نسخ</button>}
       transform={rows => (rows || []).filter(r => (!fc || String(r.category_id) === String(fc)) && (!low || Number(r.stock) <= Number(r.min_stock)))}
       extraTools={<>
         <select className="input" style={{ maxWidth: 220 }} value={fc} onChange={e => setFc(e.target.value)}>
@@ -26,13 +28,14 @@ export function Products({ me }) {
         </label>
       </>}
       toForm={r => { let sp = []; try { sp = JSON.parse(r.specs || '[]'); } catch (_) {} let g = []; try { g = JSON.parse(r.gallery || '[]'); } catch (_) {} const cimg = {}; g.forEach(x => { const m = /^@c:([^=]+)=(.+)$/.exec(String(x)); if (m) cimg[m[1]] = m[2]; }); return { ...r, cimg, gal: g.filter(x => !String(x).startsWith('@c:')), specs: sp.map(x => `${x.k}: ${x.v}`).join('\n') }; }}
-      columns={[{ h: '', r: r => r.image ? <img className="thumb" src={r.image} alt="" /> : <Icon n="phone" /> }, { h: 'المنتج', r: r => <div><b>{r.name}</b><div className="muted" style={{ fontSize: '.78rem' }}>{r.brand} · {r.category_name}{r.barcode && <> · <bdi>{r.barcode}</bdi></>}</div></div> }, { h: 'السعر', num: true, r: r => money(r.price) }, ...(cost ? [{ h: 'التكلفة', num: true, r: r => (Number(r.cost) > 0 ? money(r.cost) : '—') }] : []), { h: 'المخزون', num: true, r: r => <span className={'badge ' + (r.stock <= r.min_stock ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'IMEI', r: r => r.track_imei ? '✓' : '' }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهر</span> : <span className="badge">مخفي</span> }]}
+      columns={[{ h: '', r: r => r.image ? <img className="thumb" src={r.image} alt="" /> : <Icon n="phone" /> }, { h: 'المنتج', r: r => <div><b>{r.name}</b><div className="muted" style={{ fontSize: '.78rem' }}>{[r.brand, r.category_name, r.ram ? 'RAM ' + r.ram : null].filter(Boolean).join(' · ')}{r.barcode && <> · <bdi>{r.barcode}</bdi></>}</div></div> }, { h: 'السعر', num: true, r: r => money(r.price) }, ...(cost ? [{ h: 'التكلفة', num: true, r: r => (Number(r.cost) > 0 ? money(r.cost) : '—') }] : []), { h: 'المخزون', num: true, r: r => <span className={'badge ' + (r.stock <= r.min_stock ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'IMEI', r: r => r.track_imei ? '✓' : '' }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">ظاهر</span> : <span className="badge">مخفي</span> }]}
       beforeSave={f => { const { gallery, category_name, created_at, updated_at, cimg, gal, ...rest } = f; const cols = String(f.colors || '').split(',').map(x => x.trim()); const ce = Object.entries(cimg || {}).filter(([k, v]) => v && cols.includes(k)).map(([k, v]) => `@c:${k}=${v}`); return { ...rest, gallery: [...(gal || []), ...ce], specs: safe(f.specs) }; }}
       fields={[
         { k: 'name', l: 'اسم المنتج', full: true }, { k: 'brand', l: 'الماركة' }, { k: 'category_id', l: 'القسم', t: 'select', opts: catOpts },
         { k: 'price', l: 'سعر البيع', t: 'number' }, { k: 'old_price', l: 'السعر قبل الخصم', t: 'number' }, ...(cost ? [{ k: 'cost', l: 'سعر التكلفة', t: 'number' }] : []),
         { k: 'stock', l: 'الكمية المتاحة', t: 'number', hide: f => !!f.track_imei }, { k: 'min_stock', l: 'حد التنبيه', t: 'number' }, { k: 'warranty_months', l: 'الضمان (شهر)', t: 'number' },
         { k: 'condition', l: 'الحالة', t: 'select', opts: CONDITIONS }, { k: 'colors', l: 'الألوان (مفصولة بفاصلة)' }, { k: 'storages', l: 'السعات (مفصولة بفاصلة)' },
+        { k: 'ram', l: 'الرام RAM (للفلترة في الموقع)', t: 'select', opts: [['', '— غير محددة —'], ...['2GB', '3GB', '4GB', '6GB', '8GB', '12GB', '16GB', '18GB', '24GB'].map(v => [v, v])] },
         { k: 'cimg', l: 'صور الألوان (صورة لكل لون، اكتب الألوان أولاً)', t: 'colorimgs', full: true }, { k: 'barcode', l: 'الباركود', ltr: true }, { k: 'sku', l: 'SKU', ltr: true }, { k: 'image', l: 'الصورة الرئيسية', t: 'image' },
         { k: 'description', l: 'الوصف', t: 'textarea', rows: 4 },
         { k: 'description_en', l: 'الوصف بالإنجليزي (English description)', t: 'textarea', rows: 4, ltr: true },
@@ -41,7 +44,7 @@ export function Products({ me }) {
         { k: 'track_imei', l: 'تتبع IMEI', t: 'check', text: 'جهاز بأرقام IMEI/Serial' }, { k: 'featured', l: 'مميز', t: 'check', text: 'يظهر في المميزة' }, { k: 'is_new', l: 'جديد', t: 'check', text: 'وصل حديثاً' }, { k: 'active', l: 'الحالة', t: 'check', text: 'ظاهر في الموقع' },
       ].map(f => f.k === 'specs' ? { ...f } : f)}
       />
-    <p className="muted">ملاحظة: المواصفات تُدخل كسطور "الاسم: القيمة".</p>
+    <p className="muted">ملاحظة: المواصفات تُدخل كسطور "الاسم: القيمة". خانة الرام هي اللي بتغذّي فلتر الرام في الموقع، وبتظهر كمان في جدول المواصفات.</p>
   </>;
 }
 const safe = s => String(s || '').split('\n').map(l => { const i = l.indexOf(':'); return i > 0 ? { k: l.slice(0, i).trim(), v: l.slice(i + 1).trim() } : null; }).filter(Boolean);
@@ -95,7 +98,7 @@ export function POS({ me }) {
       <div className="card" style={{ padding: 14 }}>
         <input className="input" autoFocus placeholder="بحث بالاسم أو الباركود أو IMEI ثم Enter" value={q} onChange={e => setQ(e.target.value)} onKeyDown={barcode} />
         {err && <div className="err">{err}</div>}
-        <div className="pos-items" style={{ marginTop: 12 }}>{(prods || []).map(p => <button key={p.id} className={'pos-item' + (p.stock <= 0 ? ' out' : '')} onClick={() => addProd(p)}><b style={{ display: 'block', fontSize: '.88rem' }}>{p.name}</b><span className="mint">{money(p.price)}</span><div className="muted" style={{ fontSize: '.75rem' }}>مخزون: {p.stock}{p.track_imei ? ' · IMEI' : ''}</div></button>)}</div>
+        <div className="pos-items" style={{ marginTop: 12 }}>{prods && !prods.length && <EmptyState icon="phone" title="لا توجد منتجات مطابقة" hint="جرّب اسماً أو باركوداً آخر" />}{(prods || []).map(p => <button key={p.id} className={'pos-item' + (p.stock <= 0 ? ' out' : '')} onClick={() => addProd(p)}><b style={{ display: 'block', fontSize: '.88rem' }}>{p.name}</b><span className="gold">{money(p.price)}</span><div className="muted" style={{ fontSize: '.75rem' }}>مخزون: {p.stock}{p.track_imei ? ' · IMEI' : ''}</div></button>)}</div>
       </div>
       <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h3 style={{ margin: 0 }}>الفاتورة</h3>
@@ -131,7 +134,7 @@ export function Invoice({ inv, onClose }) {
   const due = Math.max(total - paid, 0), returned = Number(inv.returned_total || 0);
   const branch = inv.branch_name ? { name: inv.branch_name, address: inv.branch_address, phone: inv.branch_phone } : null;
   const state = inv.status === 'void' ? ['ملغاة', 'bad'] : due > 0 ? ['آجل — غير مسددة', 'warn'] : ['مدفوعة', 'ok'];
-  return <Modal wide title={`فاتورة ${inv.invoice_no}`} onClose={onClose} footer={<div className="row2"><button className="btn noprint" onClick={() => window.print()}>طباعة الفاتورة</button><button className="btn ghost noprint" onClick={onClose}>إغلاق</button></div>}>
+  return <Modal wide title={`فاتورة ${inv.invoice_no}`} onClose={onClose} footer={<div className="row2"><button className="btn noprint" onClick={() => window.print()}><Icon n="printer" size={15} /> طباعة / حفظ PDF</button><button className="btn ghost noprint" onClick={onClose}>إغلاق</button></div>}>
     <div className="inv" dir="rtl">
       <div className="inv-head">
         <div className="inv-brand">
@@ -197,7 +200,7 @@ export function Sales({ me }) {
   return <>
     <div className="tools"><input className="input" placeholder="رقم فاتورة / عميل" value={q} onChange={e => setQ(e.target.value)} /><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></div>
     {err && <div className="err">{err}</div>}
-    <Table rows={rows} cols={[{ h: 'الفاتورة', k: 'invoice_no' }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'العميل', r: r => r.customer_name || 'نقدي' }, { h: 'الإجمالي', num: true, r: r => money(r.total) }, { h: 'المتبقي', num: true, r: r => r.total > r.paid && r.status === 'completed' ? <span className="badge bad">{money(r.total - r.paid)}</span> : '—' }, { h: 'الحالة', r: r => r.status === 'void' ? <span className="badge bad">ملغاة</span> : <span className="badge ok">مكتملة</span> }, { h: '', r: r => <div className="row2"><button className="btn ghost sm" onClick={() => view(r)}>عرض</button>{canVoid && r.status === 'completed' && <button className="btn ghost sm" onClick={() => doVoid(r)}>إلغاء</button>}</div> }]} />
+    <Table rows={rows} empty="لا توجد فواتير مطابقة — جرّب تغيير البحث أو الفترة" cols={[{ h: 'الفاتورة', k: 'invoice_no' }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'العميل', r: r => r.customer_name || 'نقدي' }, { h: 'الإجمالي', num: true, r: r => money(r.total) }, { h: 'المتبقي', num: true, r: r => r.total > r.paid && r.status === 'completed' ? <span className="badge bad">{money(r.total - r.paid)}</span> : '—' }, { h: 'الحالة', r: r => r.status === 'void' ? <span className="badge bad">ملغاة</span> : <span className="badge ok">مكتملة</span> }, { h: '', r: r => <div className="row2"><button className="btn ghost sm" onClick={() => view(r)}>عرض</button>{canVoid && r.status === 'completed' && <button className="btn ghost sm" onClick={() => doVoid(r)}>إلغاء</button>}</div> }]} />
     {inv && <Invoice inv={inv} onClose={() => setInv(null)} />}{el}
   </>;
 }
@@ -214,22 +217,24 @@ export function Inventory() {
   const [onlyLow, setLow] = useState(false);
   const [q, setQ] = useState('');
   const toast = useToast();
+  const [ask, confirmEl] = useConfirm();
   const save = async () => { try { await api('/inventory/adjust', { method: 'POST', body: adj }); setAdj(null); reload(); toast('تم التعديل'); } catch (e) { toast(e.message, true); } };
   const saveSet = async () => { try { const r = await api('/inventory/set', { method: 'POST', body: setStock }); setSetStock(null); reload(); toast('الرصيد الآن ' + r.stock); } catch (e) { toast(e.message, true); } };
   const movers = [...(rows || [])].sort((a, b) => (b.sold30 || 0) - (a.sold30 || 0)).slice(0, 8);
   const addDevices = async () => { try { const r = await api('/devices', { method: 'POST', body: { product_id: dev.id, imeis: add } }); toast(`تمت إضافة ${r.added}`); setAdd(''); reloadDevs(); reload(); } catch (e) { toast(e.message, true); } };
-  const delDev = async d => { try { await api('/devices/' + d.id, { method: 'DELETE' }); reloadDevs(); reload(); } catch (e) { toast(e.message, true); } };
+  const delDev = d => ask(`حذف الجهاز ${d.imei} من المخزون نهائياً؟`, async () => { try { await api('/devices/' + d.id, { method: 'DELETE' }); reloadDevs(); reload(); toast('تم حذف الجهاز'); } catch (e) { toast(e.message, true); } });
   const list = (rows || []).filter(r => (!onlyLow || r.low) && (!q || r.name.toLowerCase().includes(q.toLowerCase())));
   return <>
     <div className="tools"><input className="input" placeholder="بحث" value={q} onChange={e => setQ(e.target.value)} /><label style={{ display: 'flex', gap: 6 }}><input type="checkbox" checked={onlyLow} onChange={e => setLow(e.target.checked)} /> النقص فقط</label></div>
     {movers.length > 0 && <div className="card" style={{ padding: 14, marginBottom: 14 }}><b>الأكثر حركة (آخر 30 يوم):</b> {movers.filter(m => m.sold30 > 0).map(m => <span key={m.id} className="badge ok" style={{ marginInlineEnd: 8 }}>{m.name} · {m.sold30}</span>)}{!movers.some(m => m.sold30 > 0) && <span className="muted">لا توجد مبيعات بعد</span>}</div>}
-    <Table rows={rows && list} cols={[{ h: 'المنتج', k: 'name' }, { h: 'القسم', k: 'category_name' }, { h: 'المتاح', num: true, r: r => <span className={'badge ' + (r.low ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'مُباع', num: true, r: r => r.sold || 0 }, { h: 'آخر 30 يوم', num: true, r: r => r.sold30 || 0 }, { h: 'الحد الأدنى', num: true, k: 'min_stock' }, { h: '', r: r => r.track_imei ? <button className="btn sm" onClick={() => setDev(r)}>الأجهزة / IMEI</button> : <div className="row2"><button className="btn sm" onClick={() => setSetStock({ product_id: r.id, name: r.name, stock: r.stock, note: '' })}>تعيين الكمية</button><button className="btn ghost sm" onClick={() => setAdj({ product_id: r.id, name: r.name, qty: 0, note: '' })}>تسوية</button></div> }]} />
+    <Table rows={rows && list} empty="لا توجد منتجات مطابقة" cols={[{ h: 'المنتج', k: 'name' }, { h: 'القسم', k: 'category_name' }, { h: 'المتاح', num: true, r: r => <span className={'badge ' + (r.low ? 'bad' : 'ok')}>{r.stock}</span> }, { h: 'مُباع', num: true, r: r => r.sold || 0 }, { h: 'آخر 30 يوم', num: true, r: r => r.sold30 || 0 }, { h: 'الحد الأدنى', num: true, k: 'min_stock' }, { h: '', r: r => r.track_imei ? <button className="btn sm" onClick={() => setDev(r)}>الأجهزة / IMEI</button> : <div className="row2"><button className="btn sm" onClick={() => setSetStock({ product_id: r.id, name: r.name, stock: r.stock, note: '' })}>تعيين الكمية</button><button className="btn ghost sm" onClick={() => setAdj({ product_id: r.id, name: r.name, qty: 0, note: '' })}>تسوية</button></div> }]} />
     {setStock && <Modal title={`رصيد المخزون: ${setStock.name}`} onClose={() => setSetStock(null)} footer={<button className="btn" onClick={saveSet}>حفظ</button>}><div className="fgrid"><Field label="الكمية المتاحة الآن"><input className="input" type="number" min="0" value={setStock.stock} onChange={e => setSetStock({ ...setStock, stock: e.target.value })} /></Field><Field label="ملاحظة (اختياري)"><input className="input" value={setStock.note} onChange={e => setSetStock({ ...setStock, note: e.target.value })} /></Field></div></Modal>}
     {adj && <Modal title={`تسوية مخزون: ${adj.name}`} onClose={() => setAdj(null)} footer={<button className="btn" onClick={save}>حفظ</button>}><div className="fgrid"><Field label="الكمية (+ وارد / - صادر)"><input className="input" type="number" value={adj.qty} onChange={e => setAdj({ ...adj, qty: e.target.value })} /></Field><Field label="السبب"><input className="input" value={adj.note} onChange={e => setAdj({ ...adj, note: e.target.value })} /></Field></div></Modal>}
     {dev && <Modal title={`أجهزة ${dev.name}`} wide onClose={() => setDev(null)}>
       <Field label="إضافة أرقام IMEI (واحد في كل سطر أو مفصولة بمسافة)"><textarea className="input" rows={3} dir="ltr" value={add} onChange={e => setAdd(e.target.value)} /></Field><div style={{ margin: '10px 0' }}><button className="btn" onClick={addDevices} disabled={!add.trim()}>إضافة للمخزون</button></div>
       <Table rows={devs} cols={[{ h: 'IMEI', r: r => <bdi>{r.imei}</bdi> }, { h: 'الحالة', r: r => r.status === 'in_stock' ? <span class
 Name="badge ok">بالمخزون</span> : <span className="badge">مباع</span> }, { h: 'التكلفة', num: true, r: r => (Number(r.cost) > 0 ? money(r.cost) : '—') }, { h: '', r: r => r.status === 'in_stock' && <button className="btn ghost sm" onClick={() => delDev(r)}>حذف</button> }]} /></Modal>}
+    {confirmEl}
   </>;
 }
 
@@ -251,7 +256,7 @@ export function Purchases() {
   };
   return <>
     <div className="tools"><button className="btn" onClick={() => setForm({ supplier_id: '', paid: '', note: '', items: [{ product_id: '', qty: 1, cost: 0, imeis: '' }] })}>+ فاتورة شراء</button></div>
-    <Table rows={rows} onRow={async r => setDet(await api('/purchases/' + r.id))} cols={[{ h: 'المرجع', k: 'ref_no' }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'المورد', r: r => r.supplier_name || '—' }, { h: 'الإجمالي', num: true, r: r => money(r.total) }, { h: 'المتبقي', num: true, r: r => r.total > r.paid ? <span className="badge warn">{money(r.total - r.paid)}</span> : '—' }]} />
+    <Table rows={rows} empty="لا توجد فواتير شراء بعد — سجّل أول فاتورة شراء" onRow={async r => setDet(await api('/purchases/' + r.id))} cols={[{ h: 'المرجع', k: 'ref_no' }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'المورد', r: r => r.supplier_name || '—' }, { h: 'الإجمالي', num: true, r: r => money(r.total) }, { h: 'المتبقي', num: true, r: r => r.total > r.paid ? <span className="badge warn">{money(r.total - r.paid)}</span> : '—' }]} />
     {det && <Modal title={det.ref_no} onClose={() => setDet(null)}><Table rows={det.items} cols={[{ h: 'المنتج', k: 'product_name' }, { h: 'الكمية', num: true, k: 'qty' }, { h: 'التكلفة', num: true, r: r => (Number(r.cost) > 0 ? money(r.cost) : '—') }]} /></Modal>}
     {form && <Modal title="فاتورة شراء" wide onClose={() => setForm(null)} footer={<><b style={{ flex: 1 }}>الإجمالي: {money(total)}</b><button className="btn" onClick={save}>حفظ</button></>}>
       <div className="fgrid"><Field label="المورد"><select className="input" value={form.supplier_id} onChange={e => setForm({ ...form, supplier_id: e.target.value })}><option value="">بدون</option>{(sups || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field><Field label="المدفوع (فارغ = كامل)"><input className="input" type="number" value={form.paid} onChange={e => setForm({ ...form, paid: e.target.value })} /></Field><Field label="ملاحظة"><input className="input" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></Field></div>
@@ -278,15 +283,16 @@ export function Repairs() {
   const [part, setPart] = useState({ name: '', qty: 1, cost: 0, product_id: '' });
   const [spares] = useLoad('/products?q=');
   const toast = useToast();
+  const [ask, confirmEl] = useConfirm();
   const open = async r => setDet(await api('/repairs/' + r.id));
   const refresh = async id => { setDet(await api('/repairs/' + id)); reload(); };
   const create = async () => { try { const r = await api('/repairs', { method: 'POST', body: form }); toast('رقم الخدمة ' + r.code); setForm(null); reload(); } catch (e) { toast(e.message, true); } };
   const upd = async patch => { try { await api('/repairs/' + det.id, { method: 'PUT', body: patch }); await refresh(det.id); toast('تم التحديث'); } catch (e) { toast(e.message, true); } };
   const addPart = async () => { try { await api(`/repairs/${det.id}/parts`, { method: 'POST', body: { ...part, product_id: part.product_id || undefined } }); setPart({ name: '', qty: 1, cost: 0, product_id: '' }); await refresh(det.id); } catch (e) { toast(e.message, true); } };
-  const delPart = async p => { await api(`/repairs/${det.id}/parts/${p.id}`, { method: 'DELETE' }); refresh(det.id); };
+  const delPart = p => ask(`حذف قطعة "${p.name}" من تذكرة الصيانة؟`, async () => { try { await api(`/repairs/${det.id}/parts/${p.id}`, { method: 'DELETE' }); refresh(det.id); } catch (e) { toast(e.message, true); } });
   return <>
     <div className="tools"><button className="btn" onClick={() => setForm({ customer_name: '', phone: '', device: '', imei: '', issue: '', price: 0 })}>+ استلام جهاز</button><input className="input" placeholder="بحث (رقم الخدمة SVC، اسم، هاتف، IMEI)" value={q} onChange={e => setQ(e.target.value)} /><select className="input" value={status} onChange={e => setStatus(e.target.value)}><option value="">كل الحالات</option>{Object.entries(RS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
-    <Table rows={rows} onRow={open} cols={[{ h: 'رقم الخدمة', r: r => <bdi>{r.code}</bdi> }, { h: 'العميل', r: r => <>{r.customer_name}<div className="muted" style={{ fontSize: '.75rem' }}><bdi>{r.phone}</bdi></div></> }, { h: 'الجهاز', k: 'device' }, { h: 'العطل', k: 'issue' }, { h: 'السعر', num: true, r: r => money(r.price) }, { h: 'الحالة', r: r => <span className={'badge ' + (RC[r.status] || 'warn')}>{RS[r.status]}</span> }]} />
+    <Table rows={rows} empty="لا توجد تذاكر صيانة مطابقة" onRow={open} cols={[{ h: 'رقم الخدمة', r: r => <bdi>{r.code}</bdi> }, { h: 'العميل', r: r => <>{r.customer_name}<div className="muted" style={{ fontSize: '.75rem' }}><bdi>{r.phone}</bdi></div></> }, { h: 'الجهاز', k: 'device' }, { h: 'العطل', k: 'issue' }, { h: 'السعر', num: true, r: r => money(r.price) }, { h: 'الحالة', r: r => <span className={'badge ' + (RC[r.status] || 'warn')}>{RS[r.status]}</span> }]} />
     {form && <Modal title="استلام جهاز للصيانة" onClose={() => setForm(null)} footer={<button className="btn" onClick={create}>حفظ</button>}><div className="fgrid">
       <Field label="اسم العميل"><input className="input" value={form.customer_name} onChange={e => setForm({ ...form, customer_name: e.target.value })} /></Field><Field label="الهاتف"><input className="input" dir="ltr" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></Field>
       <Field label="الجهاز"><input className="input" value={form.device} onChange={e => setForm({ ...form, device: e.target.value })} /></Field><Field label="IMEI (اختياري، 15 رقم)"><input className="input" dir="ltr" inputMode="numeric" maxLength={15} placeholder="اتركه فارغاً لو غير متاح" value={form.imei} onChange={e => setForm({ ...form, imei: e.target.value })} /></Field>
@@ -301,8 +307,9 @@ export function Repairs() {
       <div className="fgrid" style={{ marginTop: 10 }}><Field label="من المخزون (اختياري)"><select className="input" value={part.product_id} onChange={e => { const p = (spares || []).find(x => String(x.id) === e.target.value); setPart({ ...part, product_id: e.target.value, name: 
 p ? p.name : part.name, cost: p && p.cost !== undefined ? p.cost : part.cost }); }}><option value="">قطعة خارجية</option>{(spares || []).filter(p => !p.track_imei).map(p => <option key={p.id} value={p.id}>{p.name} ({p.stock})</option>)}</select></Field>
         <Field label="الاسم"><input className="input" value={part.name} onChange={e => setPart({ ...part, name: e.target.value })} /></Field><Field label="الكمية"><input className="input" type="number" min="1" value={part.qty} onChange={e => setPart({ ...part, qty: e.target.value })} /></Field><Field label="التكلفة"><input className="input" type="number" value={part.cost} onChange={e => setPart({ ...part, cost: e.target.value })} /></Field></div>
-      <div style={{ marginTop: 10 }}><button className="btn" onClick={addPart}>إضافة قطعة</button> <button className="btn ghost noprint" onClick={() => window.print()}>طباعة إيصال</button></div>
+      <div style={{ marginTop: 10 }}><button className="btn" onClick={addPart}>إضافة قطعة</button> <button className="btn ghost noprint" onClick={() => window.print()}><Icon n="printer" size={15} /> طباعة / حفظ PDF</button></div>
     </Modal>}
+    {confirmEl}
   </>;
 }
 
@@ -311,12 +318,17 @@ const OS = { pending: 'جديد', confirmed: 'مؤكد', completed: 'مكتمل'
 export function Orders() {
   const [rows, reload] = useLoad('/orders');
   const toast = useToast();
-  const set = async (o, status) => { try { await api('/orders/' + o.id, { method: 'PUT', body: { status } }); reload(); } catch (e) { toast(e.message, true); } };
+  const [ask, confirmEl] = useConfirm();
+  const set = async (o, status) => { try { const r = await api('/orders/' + o.id, { method: 'PUT', body: { status } }); reload(); toast(r && r.stock_warning ? r.stock_warning : 'تم تحديث حالة الطلب', !!(r && r.stock_warning)); } catch (e) { toast(e.message, true); } };
+  const setStatus = (o, status) => (status === 'cancelled'
+    ? ask(`إلغاء الطلب ${o.code} نهائياً؟ لن يمكن تحويله لفاتورة بعدها.`, () => set(o, status))
+    : set(o, status));
   const toPos = async o => {
     const items = []; for (const it of o.items) { const p = await api('/products/' + it.product_id).catch(() => null); if (!p || p.track_imei) continue; items.push({ product_id: it.product_id, name: it.name, price: it.price, qty: it.qty, max: p.stock }); }
     sessionStorage.setItem('zs_pos', JSON.stringify({ items })); sessionStorage.setItem('zs_pos_order', String(o.id)); if (o.customer_id) sessionStorage.setItem('zs_pos_customer', String(o.customer_id)); else sessionStorage.removeItem('zs_pos_customer'); window.location.href = '/admin/pos';
   };
-  return <Table rows={rows} cols={[{ h: 'الكود', r: r => <bdi>{r.code}</bdi> }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'العميل', r: r => <>{r.name}{r.account_id ? <span className="badge ok" style={{ marginInlineStart: 6 }} title={'حساب مسجّل: ' + (r.account_name || '') + ' ' + (r.account_phone || '')}>حساب #{r.account_id}</span> : <span className="badge" style={{ marginInlineStart: 6 }}>زائر</span>}<div className="muted" style={{ fontSize: '.75rem' }}><bdi>{r.phone}</bdi> {r.address}</div></> }, { h: 'البنود', r: r => r.items.map((i, k) => <div key={k} style={{ fontSize: '.82rem' }}>{i.name} × {i.qty}</div>) }, { h: 'الإجمالي', num: true, r: r => money(r.total) }, { h: 'الحالة', r: r => <select className="input" value={r.status} onChange={e => set(r, e.target.value)}>{Object.entries(OS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select> }, { h: '', r: r => r.status !== 'completed' && r.status !== 'cancelled' && <button className="btn sm" onClick={() => toPos(r)}>تحويل لفاتورة</button> }]} />;
+  return <><Table rows={rows} empty="لا توجد طلبات من الموقع بعد" cols={[{ h: 'الكود', r: r => <bdi>{r.code}</bdi> }, { h: 'التاريخ', r: r => dt(r.created_at) }, { h: 'العميل', r: r => <>{r.name}{r.account_id ? <span className="badge ok" style={{ marginInlineStart: 6 }} title={'حساب مسجّل: ' + (r.account_name || '') + ' ' + (r.account_phone || '')}>حساب #{r.account_id}</span> : <span className="badge" style={{ marginInlineStart: 6 }}>زائر</span>}<div className="muted" style={{ fontSize: '.75rem' }}><bdi>{r.phone}</bdi> {r.address}</div></> }, { h: 'البنود', r: r => r.items.map((i, k) => <div key={k} style={{ fontSize: '.82rem' }}>{i.name}{[i.color, i.storage].filter(Boolean).length ? ' · ' + [i.color, i.storage].filter(Boolean).join(' / ') : ''}{i.variant_sku ? <> · <bdi>{i.variant_sku}</bdi></> : i.variant_id ? ' · متغير #' + i.variant_id : ''} × {i.qty} — {money(i.price)}</div>) },
+    { h: 'الإجمالي', num: true, r: r => <>{money(r.total)}{Number(r.loyalty_points) > 0 && <div className="muted" style={{ fontSize: '.75rem' }}>نقاط ولاء: -{r.loyalty_points} نقطة (-{money(r.loyalty_discount)})</div>}{Number(r.offer_discount) > 0 && <div className="muted" style={{ fontSize: '.75rem' }}>عرض: -{money(r.offer_discount)}</div>}{Number(r.coupon_discount) > 0 && <div className="muted" style={{ fontSize: '.75rem' }}>كوبون {r.coupon_code}: -{money(r.coupon_discount)}</div>}</> }, { h: 'الحالة', r: r => <select className="input" value={r.status} onChange={e => setStatus(r, e.target.value)}>{Object.entries(OS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select> }, { h: '', r: r => r.status !== 'completed' && r.status !== 'cancelled' && <button className="btn sm" onClick={() => toPos(r)}>تحويل لفاتورة</button> }]} />{confirmEl}</>;
 }
 export function Messages() {
   const [tab, setTab] = useState('new');
@@ -356,6 +368,7 @@ export function Returns({ me }) {
   const [list, reload] = useLoad('/returns');
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [ask, confirmEl] = useConfirm();
   const can = me.perms.includes('*') || me.perms.includes('sales_void');
   const open = async r => {
     try { const d = await api(`/sales/${r.id}/returnable`); setPick(d); setQtys({}); setDone(null); }
@@ -402,12 +415,12 @@ export function Returns({ me }) {
         </select></Field>
       </div>
       <div className="sum big"><span>إجمالي المرتجع</span><span>{money(total)}</span></div>
-      <button className="btn" disabled={busy || total <= 0} onClick={submit}>تسجيل المرتجع وإرجاع المخزون</button>
+      <button className="btn" disabled={busy || total <= 0} onClick={() => ask(`تسجيل مرتجع بقيمة ${money(total)} من الفاتورة ${pick.sale.invoice_no} وإرجاع الكميات إلى المخزون؟`, submit)}>تسجيل المرتجع وإرجاع المخزون</button>
     </div>}
     {done && <div className="card" style={{ padding: 14 }}>
       <h3 style={{ margin: 0 }}>تم تسجيل المرتجع {done.return_no}</h3>
       <p className="muted">الفاتورة الأصلية {done.sale.invoice_no} · المبلغ {money(done.total)} · أُعيدت الكميات إلى المخزون{can ? '' : ''}.</p>
-      <div className="row2"><button className="btn ghost sm" onClick={() => window.print()}>طباعة إيصال المرتجع</button><button className="btn ghost sm" onClick={() => setDone(null)}>تم</button></div>
+      <div className="row2"><button className="btn ghost sm noprint" onClick={() => window.print()}><Icon n="printer" size={14} /> طباعة / حفظ PDF</button><button className="btn ghost sm" onClick={() => setDone(null)}>تم</button></div>
       <div className="print-only">
         <h2>Z.STORE</h2>
         <p>إيصال مرتجع {done.return_no}</p>
@@ -421,6 +434,7 @@ export function Returns({ me }) {
       { h: 'المرتجع', k: 'invoice_no' }, { h: 'الفاتورة', r: r => <bdi>{r.sale_invoice}</bdi> }, { h: 'التاريخ', r: r => dt(r.created_at) },
       { h: 'العميل', r: r => r.customer_name || 'نقدي' }, { h: 'البنود', num: true, k: 'line_count' }, { h: 'المبلغ', num: true, r: r => money(r.total) },
       { h: 'السبب', r: r => r.reason || '—' }, { h: 'بواسطة', r: r => r.user_name || '—' }]} />
+    {confirmEl}
   </>;
 }
 

@@ -58,17 +58,25 @@ function init() {
     }
     const sql = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
     const stmts = sql.split(/;\s*\n/).map(s => s.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean);
-    // fast path (serverless cold starts): skip the DDL round trips when every table already exists
-    const need = stmts.filter(x => /^CREATE TABLE/i.test(x)).length;
-    const have = await get('SELECT COUNT(*) n FROM information_schema.tables WHERE table_schema = DATABASE()');
-    if (have && Number(have.n) >= need) return;
-    for (const stmt of stmts) await run(stmt);
+    // Create only the tables that are actually missing, by name. (The old fast path compared
+    // table COUNTS, so extra tables like accounts/backups masked newly added schema tables on
+    // existing databases and they were never created.) One information_schema query keeps the
+    // serverless cold-start fast path; CREATE TABLE IF NOT EXISTS is idempotent either way.
+    let existing = null;
+    try { existing = new Set((await all('SELECT table_name n FROM information_schema.tables WHERE table_schema = DATABASE()')).map(r => String(r.n).toLowerCase())); } catch (_) {}
+    for (const stmt of stmts) {
+      const m = /^CREATE TABLE IF NOT EXISTS\s+`?(\w+)`?/i.exec(stmt);
+      if (existing && m && existing.has(m[1].toLowerCase())) continue;
+      await run(stmt);
+    }
   })().catch(e => { ready = null; throw e; });
   return ready;
 }
 
 // ---- JSON backup / restore (portable: no mysqldump, no disk needed, works on serverless) ----
-const BACKUP_TABLES = ['users', 'branches', 'categories', 'products', 'devices', 'stock_moves', 'customers', 'suppliers', 'sales', 'sale_items', 'purchases', 'purchase_items', 'payments', 'repairs', 'repair_parts', 'accounts', 'orders', 'expenses', 'banners', 'pages', 'messages', 'chats', 'chat_messages', 'settings', 'activity_logs', 'images'];
+// Parents before children: importAll deletes in reverse order and inserts in this order,
+// so FK children (redemptions, reviews, warehouse_stock, order_events...) come last.
+const BACKUP_TABLES = ['users', 'branches', 'categories', 'products', 'devices', 'stock_moves', 'customers', 'suppliers', 'sales', 'sale_items', 'purchases', 'purchase_items', 'payments', 'repairs', 'repair_parts', 'accounts', 'orders', 'expenses', 'banners', 'pages', 'messages', 'chats', 'chat_messages', 'offers', 'coupons', 'coupon_redemptions', 'reviews', 'stock_alerts', 'newsletter_subscribers', 'homepage_sections', 'product_variants', 'warehouses', 'warehouse_stock', 'order_events', 'loyalty_ledger', 'settings', 'activity_logs', 'images'];
 async function exportAll(opts) {
   const skip = (opts && opts.skip) || [];
   const out = { format: 'zstore-backup', version: 1, created_at: new Date().toISOString(), tables: {}, skipped: [], excluded: [] };

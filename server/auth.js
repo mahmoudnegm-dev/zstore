@@ -20,17 +20,39 @@ const PERMS = {
 const ROLE_LABELS = { admin: 'مدير النظام', manager: 'مدير المحل', cashier: 'كاشير', technician: 'فني صيانة' };
 const can = (role, perm) => { const p = PERMS[role] || []; return p.includes('*') || p.includes(perm); };
 
+/* Passwords are length-bounded BEFORE scrypt: the JSON body limit is 10MB
+ * (uploads), so without this an unauthenticated multi-MB "password" would
+ * pin the event loop in scryptSync. 128 chars is far beyond any real
+ * passphrase here (customer registration already caps at 100). */
+const MAX_PASSWORD = 128;
+const passwordOk = pw => typeof pw === 'string' && pw.length >= 8 && pw.length <= MAX_PASSWORD;
 function hash(pw) {
+  if (typeof pw !== 'string' || pw.length > MAX_PASSWORD) throw new RangeError('password too long');
   const salt = crypto.randomBytes(16);
   const h = crypto.scryptSync(pw, salt, 64);
   return 's1$' + salt.toString('hex') + '$' + h.toString('hex');
 }
 function verify(pw, stored) {
   try {
-    const [, s, h] = stored.split('$');
+    if (typeof pw !== 'string' || pw.length > MAX_PASSWORD) return false;
+    const [, s, h] = String(stored || '').split('$');
+    if (!s || !h) return false;
     const a = crypto.scryptSync(pw, Buffer.from(s, 'hex'), 64);
-    return crypto.timingSafeEqual(a, Buffer.from(h, 'hex'));
+    const b = Buffer.from(h, 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
   } catch (_) { return false; }
+}
+/* Timing equalisation for unknown/inactive users: run the same scrypt work
+ * against a dummy hash so login latency does not reveal whether the
+ * account exists. The dummy is computed lazily once (first unknown-user
+ * attempt pays one extra hash) and never matches a real password check
+ * result - callers must still fail the login. */
+let dummyHash = null;
+function verifyDummy(pw) {
+  if (!dummyHash) dummyHash = hash(crypto.randomBytes(24).toString('base64url'));
+  const probe = typeof pw === 'string' ? pw.slice(0, MAX_PASSWORD) : '';
+  verify(probe, dummyHash);
+  return false;
 }
 function sign(payload) {
   const b = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -54,7 +76,7 @@ function issue(res, user, secure) {
   const tok = sign({ uid: user.id, exp: Date.now() + TTL });
   res.setHeader('Set-Cookie', `zs_sid=${encodeURIComponent(tok)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${TTL / 1000}${secure || process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
 }
-function clear(res) { res.setHeader('Set-Cookie', 'zs_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); }
+function clear(res) { res.setHeader('Set-Cookie', `zs_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); }
 
 async function attach(req, _res, next) {
   try {
@@ -79,5 +101,5 @@ function tooMany(key) { const f = fails.get(key); return f && f.n >= 5 && Date.n
 function fail(key) { const f = fails.get(key) || { n: 0, t: 0 }; f.n++; f.t = Date.now(); fails.set(key, f); }
 function ok(key) { fails.delete(key); }
 
-module.exports = { sign, unsign, cookies, loadSecret, PERMS, ROLE_LABELS, can, hash, verify, issue, clear, attach, requireAuth, requirePerm, tooMany, fail, ok };
+module.exports = { sign, unsign, cookies, loadSecret, PERMS, ROLE_LABELS, can, hash, verify, verifyDummy, passwordOk, MAX_PASSWORD, issue, clear, attach, requireAuth, requirePerm, tooMany, fail, ok };
 

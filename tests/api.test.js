@@ -158,3 +158,97 @@ test('activity logs recorded; admin-only', async () => {
   assert.ok(logs.find(l => l.action === 'login_failed'));
 });
 
+
+/* ---------------- security phase: H1/H2 + mediums ---------------- */
+test('dashboard is permission-scoped for technician and cashier', async () => {
+  const tech = await ok('tech', 'GET', '/api/dashboard');
+  assert.equal(tech.today, undefined, 'technician must not see sales revenue');
+  assert.equal(tech.pending_orders, undefined);
+  assert.equal(tech.customer_debts, undefined);
+  assert.equal(tech.supplier_dues, undefined);
+  assert.equal(tech.recent_sales, undefined);
+  assert.ok(tech.open_repairs !== undefined && tech.low_items, 'technician keeps repairs + low stock');
+  const cash = await ok('cash', 'GET', '/api/dashboard');
+  assert.ok(cash.today && cash.pending_orders !== undefined, 'cashier keeps sales + orders');
+  assert.equal(cash.supplier_dues, undefined, 'cashier must not see supplier dues');
+  assert.equal(cash.open_repairs, undefined, 'cashier must not see repair board');
+  assert.ok(cash.customer_debts !== undefined);
+});
+test('H1: pending guest orders burn no coupon use and earn no loyalty; confirmation counts, cancel restores', async () => {
+  const prod = (await ok('admin', 'POST', '/api/products', { name: 'SecPhone', brand: 'Z', category_id: S.cat, price: 1000, cost: 500, stock: 5 })).id;
+  await ok('admin', 'POST', '/api/coupons', { code: 'SEC10', type: 'percent', value: 10, usage_limit: 1, per_phone_limit: 1, active: 1 });
+  const couponUsed = async () => Number((await ok('admin', 'GET', '/api/coupons')).find(c => c.code === 'SEC10').used_count);
+  const loyaltyBal = async phone => Number((await ok('admin', 'GET', '/api/loyalty?phone=' + phone)).balance);
+  const o1 = await ok('anon11', 'POST', '/api/public/orders', { name: 'Fake One', phone: '01555555555', address: 'Cairo', coupon_code: 'SEC10', items: [{ product_id: prod, qty: 1 }] });
+  const o2 = await ok('anon12', 'POST', '/api/public/orders', { name: 'Fake Two', phone: '01666666666', address: 'Cairo', coupon_code: 'SEC10', items: [{ product_id: prod, qty: 1 }] });
+  assert.equal(o1.coupon_discount, 100); assert.equal(o1.total, 900);
+  assert.equal(await couponUsed(), 0, 'pending orders must not burn the single coupon use');
+  assert.equal(await loyaltyBal('01555555555'), 0, 'pending guest order must not pre-credit loyalty');
+  await ok('admin', 'PUT', `/api/orders/${o1.id}`, { status: 'confirmed' });
+  assert.equal(await couponUsed(), 1, 'confirmation counts the coupon use');
+  assert.equal(await loyaltyBal('01555555555'), 9, 'confirmation credits earn (900/100)');
+  assert.equal((await call('admin', 'PUT', `/api/orders/${o2.id}`, { status: 'confirmed' })).status, 400, 'second confirmation exceeds the usage limit');
+  await ok('admin', 'PUT', `/api/orders/${o2.id}`, { status: 'cancelled' });
+  await ok('admin', 'DELETE', `/api/orders/${o2.id}`);
+  assert.equal(await couponUsed(), 1, 'deleting a cancelled order leaves counted usage untouched');
+  await ok('admin', 'PUT', `/api/orders/${o1.id}`, { status: 'cancelled' });
+  assert.equal(await couponUsed(), 0, 'cancelling a confirmed order restores the coupon use');
+  assert.equal(await loyaltyBal('01555555555'), 0, 'cancelling reverses earned points');
+  await ok('admin', 'PUT', `/api/orders/${o1.id}`, { status: 'confirmed' });
+  assert.equal(await couponUsed(), 1, 're-confirming counts exactly once again');
+  assert.equal(await loyaltyBal('01555555555'), 9);
+});
+test('H2: concurrent sales cannot oversell stock or sell one IMEI twice; duplicate lines aggregate', async () => {
+  const one = (await ok('admin', 'POST', '/api/products', { name: 'LastOne', brand: 'Z', category_id: S.cat, price: 100, cost: 10, stock: 1 })).id;
+  const race = await Promise.all([
+    call('cash', 'POST', '/api/sales', { items: [{ product_id: one, qty: 1 }] }),
+    call('cash', 'POST', '/api/sales', { items: [{ product_id: one, qty: 1 }] }),
+  ]);
+  assert.deepEqual(race.map(r => r.status).sort(), [200, 400], 'exactly one concurrent sale wins the last unit');
+  assert.equal(Number((await ok('admin', 'GET', `/api/products/${one}`)).stock), 0);
+  const tracked = (await ok('admin', 'POST', '/api/products', { name: 'TrackedOne', brand: 'Z', category_id: S.cat, price: 5000, cost: 4000, track_imei: true })).id;
+  await ok('admin', 'POST', '/api/devices', { product_id: tracked, imeis: ['359999999999991'], cost: 4000 });
+  const imeiRace = await Promise.all([
+    call('cash', 'POST', '/api/sales', { items: [{ product_id: tracked, qty: 1, imei: '359999999999991' }] }),
+    call('cash', 'POST', '/api/sales', { items: [{ product_id: tracked, qty: 1, imei: '359999999999991' }] }),
+  ]);
+  assert.deepEqual(imeiRace.map(r => r.status).sort(), [200, 400], 'same IMEI cannot be sold twice concurrently');
+  const dup = (await ok('admin', 'POST', '/api/products', { name: 'DupLines', brand: 'Z', category_id: S.cat, price: 100, cost: 10, stock: 3 })).id;
+  assert.equal((await call('cash', 'POST', '/api/sales', { items: [{ product_id: dup, qty: 2 }, { product_id: dup, qty: 2 }] })).status, 400, 'duplicate lines are aggregated against stock');
+  assert.equal((await call('anon13', 'POST', '/api/public/orders', { name: 'Dup', phone: '01777777777', address: 'Cairo', items: [{ product_id: dup, qty: 2 }, { product_id: dup, qty: 2 }] })).status, 400, 'duplicate order lines are aggregated too');
+});
+test('H2: concurrent void / return restock exactly once', async () => {
+  const prod = (await ok('admin', 'POST', '/api/products', { name: 'VoidRace', brand: 'Z', category_id: S.cat, price: 100, cost: 10, stock: 2 })).id;
+  const sale = await ok('cash', 'POST', '/api/sales', { items: [{ product_id: prod, qty: 2 }] });
+  const voids = await Promise.all([
+    call('admin', 'POST', `/api/sales/${sale.id}/void`, {}),
+    call('admin', 'POST', `/api/sales/${sale.id}/void`, {}),
+  ]);
+  assert.deepEqual(voids.map(r => r.status).sort(), [200, 400], 'exactly one concurrent void wins');
+  assert.equal(Number((await ok('admin', 'GET', `/api/products/${prod}`)).stock), 2, 'void restocked once, not twice');
+  const sale2 = await ok('cash', 'POST', '/api/sales', { items: [{ product_id: prod, qty: 2 }] });
+  const detail = await ok('admin', 'GET', `/api/sales/${sale2.id}`);
+  const itemId = detail.items[0].id;
+  const rets = await Promise.all([
+    call('admin', 'POST', '/api/returns', { sale_id: sale2.id, items: [{ sale_item_id: itemId, qty: 2 }] }),
+    call('admin', 'POST', '/api/returns', { sale_id: sale2.id, items: [{ sale_item_id: itemId, qty: 2 }] }),
+  ]);
+  assert.deepEqual(rets.map(r => r.status).sort(), [200, 400], 'exactly one concurrent return wins');
+  assert.equal(Number((await ok('admin', 'GET', `/api/products/${prod}`)).stock), 2, 'return restocked once, not twice');
+});
+test('mediums: LIKE wildcards escaped, negative limit clamped, password bound, chat token not exposed', async () => {
+  const wild = await ok('admin', 'GET', '/api/products?q=' + encodeURIComponent('%'));
+  assert.equal(wild.length, 0, '% must search literally, not match everything');
+  assert.ok(Array.isArray(await ok('admin', 'GET', '/api/logs?limit=-5')), 'negative limit must not 500');
+  const pub = await ok('anon14', 'GET', '/api/public/products?limit=-5');
+  assert.ok(pub.items.length <= 1, 'negative public limit clamps to 1');
+  assert.equal((await call('admin', 'POST', '/api/users', { username: 'longpw', name: 'Long', password: 'x'.repeat(200), role: 'cashier' })).status, 400, 'over-long password rejected before hashing');
+  assert.equal((await call('x2', 'POST', '/api/auth/login', { username: 'admin', password: 'x'.repeat(5000) })).status, 401, 'huge login password fails cleanly');
+  const started = await ok('anon15', 'POST', '/api/public/chat/start', { name: 'Chat User', phone: '01888888888' });
+  assert.ok(started.token && started.chat.id);
+  const poll = await fetch(API + '/api/public/chat?after=0', { headers: { 'X-Chat-Token': started.token } });
+  assert.equal(poll.status, 200);
+  assert.equal((await poll.json()).chat.id, started.chat.id, 'chat poll works with token header (no URL token)');
+  const adminView = await ok('admin', 'GET', `/api/chats/${started.chat.id}`);
+  assert.equal(adminView.chat.token, undefined, 'admin chat view must not leak the guest bearer token');
+});

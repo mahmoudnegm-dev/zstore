@@ -2,6 +2,7 @@
 // Full demo catalog (phones, accessories), banners and CMS pages. Applied once per database (settings key `catalog_v2`),
 // idempotent by product name, so it never duplicates or overwrites products the owner already manages.
 const SITE = process.env.STORE_URL || 'https://zstore-wine.vercel.app';
+const { RAM_BY_NAME } = require('./content');
 const img = n => `${SITE}/products/${n}.png`;
 const ban = n => `${SITE}/banners/${n}.jpg`;
 
@@ -121,8 +122,8 @@ async function v3(ctx) {
   for (const [name, brand, slug, price, old, colors, storages, image] of newPhones) {
     if (await db.get('SELECT 1 FROM products WHERE name=?', name)) continue;
     const cost = Math.round(price * 0.9);
-    const r = await db.run('INSERT INTO products(name,brand,category_id,description,colors,storages,price,old_price,cost,stock,min_stock,warranty_months,`condition`,image,track_imei,featured,is_new,active) VALUES(?,?,?,?,?,?,?,?,?,0,1,12,\'new\',?,1,1,1,1)',
-      name, brand, cats[slug], DESC[slug], colors, storages, price, old, cost, img(image));
+    const r = await db.run('INSERT INTO products(name,brand,category_id,description,colors,storages,ram,price,old_price,cost,stock,min_stock,warranty_months,`condition`,image,track_imei,featured,is_new,active) VALUES(?,?,?,?,?,?,?,?,?,?,0,1,12,\'new\',?,1,1,1,1)',
+      name, brand, cats[slug], DESC[slug], colors, storages, RAM_BY_NAME[name] || null, price, old, cost, img(image));
     await addDevices(r.insertId, Array.from({ length: 3 }, () => String(imeiN++)), cost, colors.split(',')[0], storages.split(',')[0], null, null, 'catalog_v3');
   }
   // color options for accessories
@@ -278,6 +279,28 @@ async function v14(ctx) {
   }
 }
 
+// v16: RAM becomes real filter data. Backfill products.ram (column added by
+// server bootstrap) from the curated per-model map, then from any RAM row the
+// admin already typed into specs. Only fills blanks - never overwrites a
+// value the owner set, and unknown models stay blank.
+async function v16(ctx) {
+  const { db } = ctx;
+  if (await db.get("SELECT 1 FROM settings WHERE k='ram_v1'")) return;
+  const col = await db.get("SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='products' AND column_name='ram'");
+  if (!col) return; // bootstrap adds the column; retry on the next sync
+  for (const [name, ram] of Object.entries(RAM_BY_NAME))
+    await db.run("UPDATE products SET ram=? WHERE name=? AND (ram IS NULL OR ram='')", ram, name);
+  const rows = await db.all("SELECT id,specs FROM products WHERE (ram IS NULL OR ram='') AND specs IS NOT NULL AND specs<>''");
+  for (const r of rows) {
+    let specs; try { specs = JSON.parse(r.specs); } catch (_) { continue; }
+    if (!Array.isArray(specs)) continue;
+    const hit = specs.find(x => /^(ram|memory|الرام|الذاكرة العشوائية)$/i.test(String((x && x.k) || '').trim()));
+    const m = hit && /(\d+(?:\.\d+)?)/.exec(String(hit.v || ''));
+    if (m) { const gb = Math.round(Number(m[1])); if (gb >= 1 && gb <= 64) await db.run('UPDATE products SET ram=? WHERE id=?', gb + 'GB', r.id); }
+  }
+  await db.run("INSERT INTO settings(k,v) VALUES('ram_v1',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", new Date().toISOString());
+}
+
 async function sync(ctx) {
   const { db, addDevices, move, recalcStock } = ctx;
   await priceFix(db);
@@ -293,6 +316,7 @@ async function sync(ctx) {
   await v13(ctx);
   await v14(ctx);
   await v15(ctx);
+  await v16(ctx);
   const done = await db.get("SELECT v FROM settings WHERE k='catalog_v2'");
   if (done) return;
   const cats = Object.fromEntries((await db.all('SELECT id,slug FROM categories')).map(c => [c.slug, c.id]));
@@ -301,8 +325,8 @@ async function sync(ctx) {
   for (const [name, brand, slug, price, old, colors, storages, image, featured, isNew] of phones) {
     if (await exists(name)) continue;
     const cost = Math.round(price * 0.9);
-    const r = await db.run('INSERT INTO products(name,brand,category_id,description,colors,storages,price,old_price,cost,stock,min_stock,warranty_months,`condition`,image,track_imei,featured,is_new,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)',
-      name, brand, cats[slug], DESC[slug], colors, storages, price, old, cost, 0, 1, 12, 'new', img(image), 1, featured, isNew);
+    const r = await db.run('INSERT INTO products(name,brand,category_id,description,colors,storages,ram,price,old_price,cost,stock,min_stock,warranty_months,`condition`,image,track_imei,featured,is_new,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)',
+      name, brand, cats[slug], DESC[slug], colors, storages, RAM_BY_NAME[name] || null, price, old, cost, 0, 1, 12, 'new', img(image), 1, featured, isNew);
     const pid = r.insertId, n = 3;
     await addDevices(pid, Array.from({ length: n }, () => String(imeiN++)), cost, colors.split(',')[0], storages.split(',')[0], null, null, 'catalog');
   }

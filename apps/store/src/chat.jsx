@@ -161,7 +161,7 @@ export function ChatPage({ settings, account }) {
   const bump = useCallback(() => { idle.current = 0; setPollMs(3000); }, []);
   const load = useCallback(async () => {
     const t = readTok(); if (!t) return;
-    const d = await api(`/chat?token=${encodeURIComponent(t)}&after=${lastId.current}`);
+    const d = await api(`/chat?after=${lastId.current}`, { headers: { 'X-Chat-Token': t } }); // bearer token in header, never in the URL
     if (!d.chat) { writeTok(''); setToken(''); setChat(null); setMsgs([]); lastId.current = 0; return; }
     setChat(d.chat); setTyping(!!d.chat.admin_typing);
     if (d.messages && d.messages.length) {

@@ -58,9 +58,13 @@ function mount(ctx) {
     .then(rows => rows.map(r => ({ id: r.id, reactions: REACTIONS(r.reactions) })));
 
   // ---------- storefront side ----------
+  // The chat token is a bearer credential: the storefront sends it in the
+  // X-Chat-Token header so it never lands in URLs/logs/history. The query
+  // parameter is still accepted for already-deployed clients.
+  const chatToken = req => String(req.headers['x-chat-token'] || req.query.token || '');
   pub.get('/chat', noStore, h(async (req, res) => {
     await ready();
-    const t = String(req.query.token || '');
+    const t = chatToken(req);
     if (!TOKEN_RE.test(t)) return res.json({ chat: null, messages: [] });
     const chat = await db.get(`SELECT id,name,phone,account_id,status,created_at,${TYPING('admin_typing_at')} admin_typing FROM chats WHERE token=?`, t);
     if (!chat) return res.json({ chat: null, messages: [] });
@@ -172,7 +176,7 @@ function mount(ctx) {
   // the visitor deletes one of their own messages (for everyone)
   pub.delete('/chat/messages/:id', noStore, limit(60, 600e3), h(async (req, res) => {
     await ready();
-    const t = String((req.body || {}).token || req.query.token || '');
+    const t = String((req.body || {}).token || chatToken(req));
     if (!TOKEN_RE.test(t)) throw new HttpError(401, 'ابدأ المحادثة الأول');
     const chat = await db.get('SELECT id FROM chats WHERE token=?', t);
     if (!chat) throw new HttpError(404, 'المحادثة غير موجودة');
@@ -192,7 +196,7 @@ function mount(ctx) {
     await db.run("UPDATE chat_messages SET delivered_at=COALESCE(delivered_at,NOW()) WHERE author='customer' AND delivered_at IS NULL").catch(() => {});
     const q = str(req.query.q, 60);
     const w = [], p = [];
-    if (q) { w.push('(c.name LIKE ? OR c.phone LIKE ?)'); p.push('%' + q + '%', '%' + q + '%'); }
+    if (q) { const like = '%' + q.replace(/[\\%_]/g, c => '\\' + c) + '%'; w.push("(c.name LIKE ? ESCAPE '\\\\' OR c.phone LIKE ? ESCAPE '\\\\')"); p.push(like, like); }
     if (req.query.unread) w.push('c.admin_unread>0');
     const rows = await db.all(`SELECT c.id,c.name,c.phone,c.status,c.admin_unread,c.cust_unread,c.last_msg_at,c.created_at,${TYPING('c.cust_typing_at')} typing,
         (SELECT body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) last_body,
@@ -206,7 +210,10 @@ function mount(ctx) {
   app.get('/api/chats/:id', canChat, h(async (req, res) => {
     await ready();
     const cid = id(req.params.id);
-    const chat = await db.get(`SELECT *, ${TYPING('cust_typing_at')} typing FROM chats WHERE id=?`, cid);
+    // Explicit columns: the guest bearer token must never be returned to
+    // admin roles (orders/content includes cashiers) - anyone holding it
+    // can fully impersonate the customer.
+    const chat = await db.get(`SELECT id,account_id,name,phone,status,last_msg_at,admin_unread,cust_unread,created_at,updated_at, ${TYPING('cust_typing_at')} typing FROM chats WHERE id=?`, cid);
     if (!chat) throw new HttpError(404, 'المحادثة غير موجودة');
     const after = Math.max(int(req.query.after, 0), 0);
     const rows = await db.all(`SELECT ${MSG} FROM chat_messages WHERE chat_id=? AND id>? ORDER BY id LIMIT 300`, cid, after);

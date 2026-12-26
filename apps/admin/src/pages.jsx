@@ -1,24 +1,49 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import Icon from './icons.jsx';
 import { api, money, dt, today, monthStart } from './api.js';
-import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm } from './ui.jsx';
+import { useLoad, Table, Modal, Field, CrudPage, useToast, useConfirm, EmptyState } from './ui.jsx';
+import { TickerSettings } from './pages3.jsx';
 
 const Stat = ({ l, v, c, sub }) => <div className="card stat"><div className="l">{l}</div><div className="v" style={c ? { color: `var(--${c})` } : undefined}>{v}</div>{sub && <div className="muted" style={{ fontSize: '.8rem' }}>{sub}</div>}</div>;
+
+const canDo = (me, p) => !!me && (me.perms.includes('*') || (Array.isArray(p) ? p : [p]).some(x => me.perms.includes(x)));
 
 export function Dashboard({ me }) {
   const [d, , err] = useLoad('/dashboard');
   if (err) return <div className="err">{err}</div>;
   if (!d) return <div className="spinner" />;
   const full = !!d.month;
-  const max = Math.max(1, ...d.week.map(w => w.revenue));
+  const week = d.week || []; // dashboard blocks are permission-scoped server-side
+  const max = Math.max(1, ...week.map(w => w.revenue));
+  /* One-tap shortcuts to the daily jobs; ?new=1 opens the add form directly. */
+  const quick = [
+    ['/pos', 'receipt', 'نقطة البيع', 'بيع جديد', 'sales'],
+    ['/products?new=1', 'plus', 'منتج جديد', 'إضافة منتج', 'products'],
+    ['/bulk-products', 'inbox', 'إضافة بالجملة', 'استيراد منتجات', 'products'],
+    ['/offers?new=1', 'tag', 'عرض جديد', 'خصم أو كوبون', 'content'],
+    ['/orders', 'cart', 'طلبات الموقع', d.pending_orders ? `${d.pending_orders} طلب جديد` : 'لا طلبات جديدة', 'orders'],
+    ['/offers?tab=ticker', 'zap', 'شريط العروض', 'الشريط المتحرك', 'content'],
+  ].filter(a => canDo(me, a[4]));
   return <>
+    {quick.length > 0 && (
+      <div className="quick-actions" aria-label="إجراءات سريعة">
+        {quick.map(([to, icon, label, sub]) => (
+          <Link key={to + label} to={to} className="quick-action">
+            <span className="qa-icon"><Icon n={icon} size={20} /></span>
+            <span className="qa-text"><b>{label}</b><span className="muted">{sub}</span></span>
+          </Link>
+        ))}
+      </div>
+    )}
     <div className="stats">
-      <Stat l="مبيعات اليوم" v={money(d.today.sales_revenue)} c="mint" sub={`${d.today.sales_count} فاتورة`} />
+      {d.today && <Stat l="مبيعات اليوم" v={money(d.today.sales_revenue)} c="gold" sub={`${d.today.sales_count} فاتورة`} />}
       {full && <Stat l="ربح اليوم" v={d.today.profit_incomplete ? '—' : money(d.today.net_profit)} sub={d.today.profit_incomplete ? `${d.today.items_without_cost} بند من غير تكلفة` : undefined} />}
       {full && <Stat l="مبيعات الشهر" v={money(d.month.sales_revenue)} sub={`${d.month.sales_count} فاتورة`} />}
       {full && <Stat l="صافي ربح الشهر" v={d.month.profit_incomplete ? '—' : money(d.month.net_profit)} c="gold" sub={d.month.profit_incomplete ? `${d.month.items_without_cost} بند من غير تكلفة` : `مصروفات ${money(d.month.expenses)}`} />}
-      <Stat l="طلبات جديدة" v={d.pending_orders} c={d.pending_orders ? 'warn' : undefined} />
-      <Stat l="صيانة مفتوحة" v={d.open_repairs} />
-      <Stat l="نقص مخزون" v={d.low_stock} c={d.low_stock ? 'danger' : undefined} />
+      {d.pending_orders !== undefined && <Stat l="طلبات جديدة" v={d.pending_orders} c={d.pending_orders ? 'warn' : undefined} />}
+      {d.open_repairs !== undefined && <Stat l="صيانة مفتوحة" v={d.open_repairs} />}
+      {d.low_stock !== undefined && <Stat l="نقص مخزون" v={d.low_stock} c={d.low_stock ? 'danger' : undefined} />}
       {d.customer_debts !== undefined && <Stat l="مديونيات العملاء" v={money(d.customer_debts)} />}
       {d.supplier_dues !== undefined && <Stat l="مستحقات الموردين" v={money(d.supplier_dues)} />}
       {d.stock_value != null && <Stat l="قيمة المخزون (تكلفة)" v={money(d.stock_value)} />}
@@ -31,10 +56,10 @@ export function Dashboard({ me }) {
       {d.repair_open.length === 0 ? <div className="muted">لا توجد أجهزة في الصيانة الآن</div> : <Table rows={d.repair_open} cols={[{ h: 'رقم الخدمة', r: r => <bdi>{r.code}</bdi> }, { h: 'العميل', k: 'customer_name' }, { h: 'الجهاز', k: 'device' }, { h: 'الحالة', r: r => ({ received: 'تم الاستلام', diagnosing: 'قيد الفحص', waiting_parts: 'بانتظار قطع', repairing: 'جاري الإصلاح', ready: 'جاهز للتسليم' })[r.status] || r.status }]} onRow={() => { window.location.href = '/admin/repairs'; }} />}
     </div>}
     <div className="grid2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: 16 }}>
-      <div className="card"><h3 style={{ margin: '14px 16px 0' }}>مبيعات آخر 7 أيام</h3>
-        <div className="chart" style={{ paddingBottom: 30 }}>{d.week.length ? d.week.map(w => <div key={w.day} className="b" title={money(w.revenue)} style={{ height: (w.revenue / max * 100) + '%' }}><span>{w.day.slice(5)}</span></div>) : <span className="muted">لا توجد مبيعات</span>}</div></div>
-      <div className="card" style={{ padding: 16 }}><h3 style={{ marginTop: 0 }}>نقص المخزون</h3>{d.low_items.length ? d.low_items.map(i => <div key={i.id} className="sum"><span>{i.name}</span><span className="badge bad">{i.stock} / {i.min_stock}</span></div>) : <span className="muted">كل شيء متوفر</span>}</div>
-      <div className="card" style={{ padding: 16 }}><h3 style={{ marginTop: 0 }}>آخر الفواتير</h3>{d.recent_sales.map(s => <div key={s.id} className="sum"><span>{s.invoice_no} <span className="muted">{s.customer_name || 'عميل نقدي'}</span></span><b>{money(s.total)}</b></div>)}{!d.recent_sales.length && <span className="muted">لا توجد فواتير</span>}</div>
+      {d.week && <div className="card"><h3 style={{ margin: '14px 16px 0' }}>مبيعات آخر 7 أيام</h3>
+        <div className="chart" style={{ paddingBottom: 30 }}>{week.length ? week.map(w => <div key={w.day} className="b" title={money(w.revenue)} style={{ height: (w.revenue / max * 100) + '%' }}><span>{w.day.slice(5)}</span></div>) : <EmptyState icon="chart" title="لا توجد مبيعات في آخر 7 أيام" hint="ابدأ أول عملية بيع من نقطة البيع" />}</div></div>}
+      {d.low_items && <div className="card" style={{ padding: 16 }}><h3 style={{ marginTop: 0 }}>نقص المخزون</h3>{d.low_items.length ? d.low_items.map(i => <div key={i.id} className="sum"><span>{i.name}</span><span className="badge bad">{i.stock} / {i.min_stock}</span></div>) : <EmptyState icon="box" title="كل شيء متوفر" hint="لا منتجات تحت حد التنبيه" />}</div>}
+      {d.recent_sales && <div className="card" style={{ padding: 16 }}><h3 style={{ marginTop: 0 }}>آخر الفواتير</h3>{d.recent_sales.map(s => <div key={s.id} className="sum"><span>{s.invoice_no} <span className="muted">{s.customer_name || 'عميل نقدي'}</span></span><b>{money(s.total)}</b></div>)}{!d.recent_sales.length && <EmptyState icon="receipt" title="لا توجد فواتير بعد" hint="ستظهر هنا آخر عمليات البيع" />}</div>}
     </div>
   </>;
 }
@@ -90,10 +115,21 @@ export function Reports() {
   const [moves] = useLoad(`/inventory/moves?${qs}`);
   const max = Math.max(1, ...(series || []).map(x => x.revenue));
   return <>
-    <div className="tools"><Field label="من"><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="إلى"><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>
+    {/* Print/PDF: window.print with the print stylesheet in admin.css —
+        choose "Save as PDF" in the print dialog. CSV export stays below. */}
+    <div className="print-only print-head">
+      <h2>Z.STORE — تقرير المبيعات والأرباح</h2>
+      <p>الفترة: من {from} إلى {to} · التجميع: {group === 'day' ? 'يومي' : 'شهري'} · أُنشئ في {new Date().toLocaleString('ar-EG')}</p>
+    </div>
+    <div className="tools noprint"><Field label="من"><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="إلى"><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>
       <Field label="التجميع"><select className="input" value={group} onChange={e => setGroup(e.target.value)}><option value="day">يومي</option><option value="month">شهري</option></select></Field>
-      <button className="btn ghost noprint" onClick={() => window.print()}>طباعة</button></div>
-    {s && <div className="stats"><Stat l="إيراد المبيعات" v={money(s.sales_revenue)} c="mint" sub={`${s.sales_count} فاتورة`} /><Stat l="تكلفة البضاعة" v={s.profit_incomplete ? '—' : money(s.sales_cogs)} /><Stat l="ربح المبيعات" v={s.profit_incomplete ? '—' : money(s.sales_profit)} /><Stat l="ربح الصيانة" v={money(s.repairs_profit)} sub={`${s.repairs_count} جهاز`} /><Stat l="المصروفات" v={money(s.expenses)} c="danger" /><Stat l="صافي الربح" v={s.profit_incomplete ? '—' : money(s.net_profit)} c="gold" /></div>}
+      <button className="btn noprint" onClick={() => window.print()}><Icon n="printer" size={16} /> طباعة / حفظ PDF</button></div>
+    <div className="tools noprint" style={{ alignItems: 'center' }}>
+      <span className="muted" style={{ fontWeight: 700 }}>تصدير CSV:</span>
+      {[['sales', 'المبيعات'], ['products', 'المنتجات'], ['orders', 'الطلبات'], ['customers', 'العملاء']].map(([t, l]) =>
+        <a key={t} className="btn ghost sm" href={`/api/reports/export.csv?type=${t}`} download={`zstore-${t}.csv`}>{l}</a>)}
+    </div>
+    {s && <div className="stats"><Stat l="إيراد المبيعات" v={money(s.sales_revenue)} c="gold" sub={`${s.sales_count} فاتورة`} /><Stat l="تكلفة البضاعة" v={s.profit_incomplete ? '—' : money(s.sales_cogs)} /><Stat l="ربح المبيعات" v={s.profit_incomplete ? '—' : money(s.sales_profit)} /><Stat l="ربح الصيانة" v={money(s.repairs_profit)} sub={`${s.repairs_count} جهاز`} /><Stat l="المصروفات" v={money(s.expenses)} c="danger" /><Stat l="صافي الربح" v={s.profit_incomplete ? '—' : money(s.net_profit)} c="gold" /></div>}
     {s && s.profit_incomplete && <p className="muted" style={{ margin: '10px 0 0' }}>{s.items_without_cost} بند بيع من غير تكلفة مسجلة — الأرباح مش بتتحسب لحد ما تدخل سعر التكلفة من صفحة المنتجات.</p>}
     <div className="card"><h3 style={{ margin: '14px 16px 0' }}>المبيعات</h3><div className="chart" style={{ paddingBottom: 30, overflowX: 'auto' }}>{(series || []).map(x => <div key={x.period} className="b" title={`${x.period}: ${money(x.revenue)}`} style={{ height: (x.revenue / max * 100) + '%', minWidth: 22 }}><span>{x.period.slice(group === 'day' ? 5 : 2)}</span></div>)}{series && !series.length && <span className="muted">لا توجد بيانات</span>}</div></div>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))', gap: 16 }}>
@@ -123,14 +159,22 @@ export function Settings() {
   const toast = useToast();
   React.useEffect(() => { if (s) setForm({ ...s, payment_methods: (s.payment_methods || []).join('\n') }); }, [s]);
   if (!form) return <div className="spinner" />;
-  const save = async () => { try { await api('/settings', { method: 'PUT', body: { ...form, payment_methods: form.payment_methods.split('\n').map(x => x.trim()).filter(Boolean) } }); toast('تم الحفظ'); reload(); } catch (e) { toast(e.message, true); } };
+  /* Ticker keys have their own card/save below — strip them here so a stale
+     form copy can never overwrite a just-saved ticker. */
+  const save = async () => { try { const { ticker_enabled, ticker_items, ticker_speed, ticker, loyalty, branches, ...rest } = form; await api('/settings', { method: 'PUT', body: { ...rest, payment_methods: form.payment_methods.split('\n').map(x => x.trim()).filter(Boolean) } }); toast('تم الحفظ'); reload(); } catch (e) { toast(e.message, true); } };
   const F = (k, l, t) => <Field label={l} full={t === 'textarea'}>{t === 'textarea' ? <textarea className="input" rows={3} value={form[k] || ''} onChange={e => setForm({ ...form, [k]: e.target.value })} /> : <input className="input" value={form[k] || ''} onChange={e => setForm({ ...form, [k]: e.target.value })} />}</Field>;
   return <>
     <div className="card" style={{ padding: 18 }}><h3 style={{ marginTop: 0 }}>إعدادات المحل</h3>
       <div className="fgrid">{F('shop_name', 'اسم المحل')}{F('tagline', 'الشعار النصي')}{F('phone', 'الهاتف')}{F('whatsapp', 'واتساب (بصيغة دولية 2010...)')}{F('address', 'العنوان')}{F('hours', 'ساعات العمل')}{F('currency', 'العملة')}{F('facebook', 'فيسبوك')}{F('instagram', 'انستجرام')}{F('tiktok', 'تيك توك')}
         <Field label="طرق الدفع (واحدة في كل سطر)" full><textarea className="input" rows={4} value={form.payment_methods} onChange={e => setForm({ ...form, payment_methods: e.target.value })} /></Field>
-        {F('warranty_policy', 'سياسة الضمان', 'textarea')}{F('repair_info', 'نص صفحة الصيانة', 'textarea')}{F('footer_text', 'نص الفوتر')}{F('invoice_footer', 'تذييل الفاتورة')}</div>
+        {F('warranty_policy', 'سياسة الضمان', 'textarea')}{F('repair_info', 'نص صفحة الصيانة', 'textarea')}{F('footer_text', 'نص الفوتر')}{F('invoice_footer', 'تذييل الفاتورة')}
+        <Field label="استبدال نقاط الولاء عند الشراء"><select className="input" value={form.loyalty_redeem_enabled ?? '1'} onChange={e => setForm({ ...form, loyalty_redeem_enabled: e.target.value })}><option value="1">مفعّل</option><option value="0">موقوف</option></select></Field>
+        <Field label="قيمة النقطة عند الاستبدال (ج.م)"><input className="input" type="number" step="any" min="0" dir="ltr" value={form.loyalty_point_value ?? '1'} onChange={e => setForm({ ...form, loyalty_point_value: e.target.value })} /></Field>
+        <Field label="الحد الأقصى للاستبدال (% من قيمة الطلب بعد العروض)"><input className="input" type="number" step="any" min="0" max="100" dir="ltr" value={form.loyalty_max_redeem_percent ?? '20'} onChange={e => setForm({ ...form, loyalty_max_redeem_percent: e.target.value })} /></Field>
+      </div>
+      <p className="muted" style={{ fontSize: '.85rem' }}>نقاط الولاء: العميل المسجّل يكسب نقطة لكل 100 ج.م من إجمالي طلبه، ويقدر يستبدل نقاطه خصماً عند الشراء بالقيمة والحد الأقصى اللي فوق.</p>
       <div style={{ marginTop: 14 }}><button className="btn" onClick={save}>حفظ الإعدادات</button></div></div>
+    <TickerSettings />
     <h3>الفروع</h3>
     <CrudPage path="branches" title="فرع" search={false} defaults={{ active: 1 }} columns={[{ h: 'الاسم', k: 'name' }, { h: 'العنوان', k: 'address' }, { h: 'الهاتف', r: r => <bdi>{r.phone}</bdi> }, { h: 'الحالة', r: r => r.active ? <span className="badge ok">نشط</span> : <span className="badge">موقوف</span> }]}
       fields={[{ k: 'name', l: 'اسم الفرع' }, { k: 'address', l: 'العنوان' }, { k: 'phone', l: 'الهاتف', ltr: true }, { k: 'hours', l: 'المواعيد' }, { k: 'map_url', l: 'رابط الخريطة', ltr: true, full: true }, { k: 'active', l: 'الحالة', t: 'check', text: 'نشط' }]} />
@@ -193,7 +237,7 @@ export function Analytics() {
       <button className="btn ghost" onClick={reload}>تحديث</button>
     </div>
     <div className="stats">
-      <Stat l="زوار الموقع" v={d.visitors} c="mint" sub="جلسات فريدة" />
+      <Stat l="زوار الموقع" v={d.visitors} c="gold" sub="جلسات فريدة" />
       <Stat l="مشاهدات الصفحات" v={d.views} sub={`${perVisit} صفحة لكل زائر`} />
       <Stat l="من الموبايل" v={(d.by_device.find(x => x.device === 'mobile') || {}).views || 0} sub={`ديسكتوب ${(d.by_device.find(x => x.device === 'desktop') || {}).views || 0}`} />
       <Stat l="أكثر منتج مشاهدة" v={<span className="name">{d.top_products[0] ? d.top_products[0].name : '—'}</span>} sub={d.top_products[0] ? `${d.top_products[0].views} مشاهدة` : ''} />
@@ -212,7 +256,7 @@ export function Analytics() {
     </div>
     <h3 style={{ marginTop: 26 }}>المساعد في الموقع (الشات)</h3>
     <div className="stats">
-      <Stat l="محادثات بدأت" v={(d.assistant && d.assistant.chats) || 0} c="mint" sub={`${(d.assistant && d.assistant.visitors_chatted) || 0} زائر`} />
+      <Stat l="محادثات بدأت" v={(d.assistant && d.assistant.chats) || 0} c="gold" sub={`${(d.assistant && d.assistant.visitors_chatted) || 0} زائر`} />
       <Stat l="أسئلة العملاء" v={(d.assistant && d.assistant.questions) || 0} sub="رسالة من الزوار" />
       <Stat l="ردود الفريق" v={(d.assistant && d.assistant.replies) || 0} sub="من لوحة الأدمن" />
       <Stat l="محادثات مفتوحة" v={(d.assistant && d.assistant.open) || 0} sub="مستنية رد" />

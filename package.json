@@ -14,7 +14,8 @@
     "build": "npm run build --workspaces --if-present",
     "dev:store": "npm run dev -w apps/store",
     "dev:admin": "npm run dev -w apps/admin",
-    "test": "bash tests/run.sh"
+    "test": "bash tests/run.sh",
+    "test:unit": "node --test tests/enterprise.test.js tests/security.test.js"
   },
   "workspaces": [
     "apps/*"

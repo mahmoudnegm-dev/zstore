@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Icon from './icons.jsx';
 import { api } from './api.js';
 
@@ -27,6 +28,19 @@ export function Modal({ title, onClose, children, footer, wide }) {
 }
 
 export function Field({ label, children, full }) { return <div className={'field' + (full ? ' full' : '')}><label>{label}</label>{children}</div>; }
+
+/* Clear empty state: icon + title + optional hint/action, used where a bare
+   "لا توجد بيانات" gives the admin nothing to do next. */
+export function EmptyState({ icon = 'inbox', title, hint, action }) {
+  return (
+    <div className="empty-state">
+      <span className="es-icon"><Icon n={icon} size={26} /></span>
+      <b>{title}</b>
+      {hint && <span className="muted">{hint}</span>}
+      {action}
+    </div>
+  );
+}
 
 export function Table({ cols, rows, empty = 'لا توجد بيانات', onRow }) {
   if (!rows) return <div className="spinner" />;
@@ -104,6 +118,14 @@ export function CrudPage({ path, title, columns, fields, defaults = {}, search =
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const [ask, confirmEl] = useConfirm();
+  /* Dashboard quick actions / global jump link here with ?new=1 to open the
+     add form immediately (once — closing it must not reopen). */
+  const [params] = useSearchParams();
+  const autoNew = useRef(false);
+  useEffect(() => {
+    if (!autoNew.current && canEdit && params.get('new') === '1') { autoNew.current = true; setForm({ ...defaults }); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
   const save = async () => {
     setBusy(true);
     try { const body = beforeSave ? beforeSave(form) : form; if (form.id) await api(`/${path}/${form.id}`, { method: 'PUT', body }); else await api(`/${path}`, { method: 'POST', body }); setForm(null); reload(); toast('تم الحفظ'); }
@@ -119,7 +141,8 @@ export function CrudPage({ path, title, columns, fields, defaults = {}, search =
         {extraTools}
       </div>
       {err && <div className="err">{err}</div>}
-      <Table cols={cols} rows={rows && (transform ? transform(rows) : rows)} />
+      <Table cols={cols} rows={rows && (transform ? transform(rows) : rows)}
+        empty={q ? `لا نتائج مطابقة لـ "${q}"` : canEdit ? 'لا توجد بيانات بعد — اضغط «+ إضافة» للبدء' : 'لا توجد بيانات بعد'} />
       {form && (
         <Modal title={(form.id ? 'تعديل ' : 'إضافة ') + title} onClose={() => setForm(null)} footer={<><button className="btn ghost" onClick={() => setForm(null)}>إلغاء</button><button className="btn" disabled={busy} onClick={save}>حفظ</button></>}>
           <div className="fgrid">{fields.filter(f => !f.hide || !f.hide(form)).map(f => (

@@ -20,6 +20,8 @@ jobs:
           node-version: 22
       - name: Install
         run: npm ci
+      - name: Unit tests (enterprise logic + auth)
+        run: npm run test:unit
       - name: Build both apps
         run: npm run build
       - name: API test suite

@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Icon from './icons.jsx';
-import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, setUnauthorizedHandler } from './api.js';
-import { Toast } from './ui.jsx';
+import { Toast, useToast } from './ui.jsx';
 import { Dashboard, Customers, Suppliers, Expenses, Reports, Users, Settings, Backup, Logs, Content, Analytics, Warranty } from './pages.jsx';
 import { POS, Sales, Products, Inventory, Purchases, Repairs, Orders, Messages, Returns } from './pages2.jsx';
 import { Chats } from './chat.jsx';
+import { OffersCoupons, Reviews, HomepageSections, StockAlerts, BulkProducts, Variants, Warehouses, Loyalty } from './pages3.jsx';
 
 const NAV = [
   ['', 'الرئيسية', 'home', null, 'main'],
@@ -13,8 +14,13 @@ const NAV = [
   ['sales', 'الفواتير', 'file', 'sales', 'المبيعات'],
   ['orders', 'طلبات الموقع', 'cart', 'orders', 'المبيعات'],
   ['customers', 'العملاء', 'users', 'customers', 'المبيعات'],
+  ['loyalty', 'نقاط الولاء', 'star', ['customers', 'orders'], 'المبيعات'],
   ['products', 'المنتجات', 'phone', ['products', 'products_view'], 'المخزون'],
+  ['bulk-products', 'إضافة منتجات بالجملة', 'inbox', 'products', 'المخزون'],
+  ['stock-alerts', 'تنبيهات التوفر', 'bell', ['products', 'content'], 'المخزون'],
   ['inventory', 'المخزون و IMEI', 'box', 'inventory', 'المخزون'],
+  ['variants', 'متغيرات المنتجات', 'layout', ['products', 'products_view', 'inventory'], 'المخزون'],
+  ['warehouses', 'المخازن', 'database', 'inventory', 'المخزون'],
   ['suppliers', 'الموردون', 'truck', 'suppliers', 'المخزون'],
   ['purchases', 'المشتريات', 'inbox', 'purchases', 'المخزون'],
   ['repairs', 'الصيانة', 'wrench', 'repairs', 'الخدمات'],
@@ -24,6 +30,9 @@ const NAV = [
   ['reports', 'التقارير', 'chart', 'reports', 'المالية'],
   ['analytics', 'تحليلات الموقع', 'chart', 'reports', 'المالية'],
   ['content', 'محتوى الموقع', 'image', 'content', 'الإدارة'],
+  ['offers', 'العروض والكوبونات', 'tag', 'content', 'الإدارة'],
+  ['homepage', 'تخصيص الرئيسية', 'layout', 'content', 'الإدارة'],
+  ['reviews', 'تقييمات العملاء', 'star', 'content', 'الإدارة'],
   ['chats', 'المحادثات', 'chat', ['orders', 'content'], 'الإدارة'],
   ['messages', 'الرسائل', 'mail', ['orders', 'content'], 'الإدارة'],
   ['users', 'المستخدمون', 'lock', 'users', 'الإدارة'],
@@ -47,9 +56,9 @@ function Login({ onLogin }) {
   const [busy, setBusy] = useState(false);
   const submit = async e => { e.preventDefault(); setBusy(true); setErr(''); try { onLogin(await api('/auth/login', { method: 'POST', body: f })); } catch (x) { setErr(x.message); } finally { setBusy(false); } };
   return (
-    <div className="login"><form className="card" onSubmit={submit}>
+    <div className="login"><form className="card login-card" onSubmit={submit}>
       <div className="logo" style={{ justifyContent: 'center' }}><span className="wordmark"><b>Z</b>.STORE</span></div>
-      <p className="muted" style={{ textAlign: 'center', margin: 0 }}>لوحة تحكم الإدارة</p>
+      <p className="muted login-sub" style={{ textAlign: 'center', margin: 0 }}>لوحة تحكم الإدارة</p>
       <input className="input" placeholder="اسم المستخدم" autoComplete="username" dir="ltr" value={f.username} onChange={e => setF({ ...f, username: e.target.value })} required autoFocus />
       <input className="input" type="password" placeholder="كلمة المرور" autoComplete="current-password" dir="ltr" value={f.password} onChange={e => setF({ ...f, password: e.target.value })} required />
       {err && <div className="err">{err}</div>}
@@ -82,6 +91,7 @@ function Shell({ me, onLogout }) {
         <div className="bar">
           <button className="btn ghost sm menu-btn" onClick={() => setOpen(true)} aria-label="القائمة"><Icon n="menu" /></button>
           <h1>{cur ? cur[1] : 'Z.STORE'}</h1>
+          <JumpSearch me={me} items={items} />
           <span className="muted" style={{ fontSize: '.85rem' }}>{me.name} · <span className="badge ok">{me.role_label}</span></span>
           <Notify />
           <PasswordBtn />
@@ -92,9 +102,11 @@ function Shell({ me, onLogout }) {
             <Route index element={<Dashboard me={me} />} />
             {R('pos', <POS me={me} />, 'sales')}{R('sales', <Sales me={me} />, 'sales')}{R('orders', <Orders />, 'orders')}
             {R('customers', <Customers me={me} />, 'customers')}{R('products', <Products me={me} />, ['products', 'products_view'])}
-            {R('inventory', <Inventory />, 'inventory')}{R('suppliers', <Suppliers />, 'suppliers')}{R('purchases', <Purchases />, 'purchases')}
+            {R('inventory', <Inventory />, 'inventory')}{R('variants', <Variants />, ['products', 'products_view', 'inventory'])}{R('warehouses', <Warehouses />, 'inventory')}{R('loyalty', <Loyalty me={me} />, ['customers', 'orders'])}{R('suppliers', <Suppliers />, 'suppliers')}{R('purchases', <Purchases />, 'purchases')}
             {R('repairs', <Repairs />, 'repairs')}{R('warranty', <Warranty />, ['repairs', 'reports'])}{R('returns', <Returns me={me} />, ['sales', 'reports'])}{R('expenses', <Expenses />, 'expenses')}{R('reports', <Reports />, 'reports')}{R('analytics', <Analytics />, 'reports')}
-            {R('content', <Content />, 'content')}{R('chats', <Chats />, ['orders', 'content'])}{R('messages', <Messages />, ['orders', 'content'])}{R('users', <Users me={me} />, 'users')}
+            {R('bulk-products', <BulkProducts />, 'products')}{R('stock-alerts', <StockAlerts />, ['products', 'content'])}
+            {R('content', <Content />, 'content')}{R('offers', <OffersCoupons />, 'content')}{R('homepage', <HomepageSections />, 'content')}{R('reviews', <Reviews />, 'content')}
+            {R('chats', <Chats />, ['orders', 'content'])}{R('messages', <Messages />, ['orders', 'content'])}{R('users', <Users me={me} />, 'users')}
             {R('settings', <Settings />, 'settings')}{R('backup', <Backup />, 'backup')}{R('logs', <Logs />, 'logs')}
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
@@ -152,10 +164,11 @@ function Notify() {
 }
 
 function PasswordBtn() {
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ current: '', next: '' });
   const [err, setErr] = useState('');
-  const save = async () => { try { await api('/auth/password', { method: 'POST', body: f }); setOpen(false); setF({ current: '', next: '' }); alert('تم تغيير كلمة المرور'); } catch (e) { setErr(e.message); } };
+  const save = async () => { try { await api('/auth/password', { method: 'POST', body: f }); setOpen(false); setF({ current: '', next: '' }); toast('تم تغيير كلمة المرور'); } catch (e) { setErr(e.message); } };
   return <>
     <button className="btn ghost sm" onClick={() => { setErr(''); setOpen(true); }}><Icon n="key" /></button>
     {open && <div className="modal-bg"><div className="modal" style={{ width: 'min(420px,100%)' }}><header><h3>تغيير كلمة المرور</h3><button className="btn ghost sm" onClick={() => setOpen(false)}><Icon n="x" size={14} /></button></header>
@@ -167,3 +180,64 @@ function PasswordBtn() {
   </>;
 }
 
+
+/* Global jump-to search: type a section/action name (or Ctrl+K) and Enter.
+   Only lists destinations the current role may open. */
+const JUMP_ACTIONS = [
+  ['/products?new=1', 'منتج جديد', 'plus', 'إجراء سريع', 'products', 'اضافة منتج'],
+  ['/offers?new=1', 'عرض جديد', 'tag', 'إجراء سريع', 'content', 'خصم عرض'],
+  ['/offers?tab=coupons', 'الكوبونات', 'tag', 'إجراء سريع', 'content', 'كوبون خصم'],
+  ['/offers?tab=ticker', 'شريط العروض المتحرك', 'zap', 'إجراء سريع', 'content', 'تيكر شريط متحرك اعلان'],
+  ['/bulk-products', 'إضافة منتجات بالجملة', 'inbox', 'إجراء سريع', 'products', 'استيراد csv'],
+];
+function JumpSearch({ me, items }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState(0);
+  const box = React.useRef(null);
+  const input = React.useRef(null);
+  const navigate = useNavigate();
+  const entries = [
+    ...items.map(n => ({ to: '/' + n[0], label: n[1], icon: n[2], group: n[4] === 'main' ? 'الرئيسية' : n[4], kw: '' })),
+    ...JUMP_ACTIONS.filter(a => allowed(me, a[4])).map(a => ({ to: a[0], label: a[1], icon: a[2], group: a[3], kw: a[5] })),
+  ];
+  const needle = q.trim();
+  const hits = (needle ? entries.filter(e => (e.label + ' ' + e.kw + ' ' + e.group).includes(needle)) : entries).slice(0, 8);
+  useEffect(() => { setSel(0); }, [q, open]);
+  useEffect(() => {
+    const h = e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); input.current && input.current.focus(); setOpen(true); }
+    };
+    const out = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    window.addEventListener('keydown', h);
+    document.addEventListener('mousedown', out);
+    return () => { window.removeEventListener('keydown', h); document.removeEventListener('mousedown', out); };
+  }, []);
+  const go = e => { if (!e) return; setOpen(false); setQ(''); navigate(e.to); };
+  const onKey = e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSel(x => Math.min(x + 1, hits.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(x => Math.max(x - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); go(hits[sel]); }
+    else if (e.key === 'Escape') { setOpen(false); input.current && input.current.blur(); }
+  };
+  return (
+    <div className="jump" ref={box}>
+      <Icon n="search" size={15} />
+      <input ref={input} className="jump-input" value={q} placeholder="انتقل إلى… (Ctrl+K)" aria-label="بحث سريع عن قسم"
+        onChange={e => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={onKey} />
+      {open && (
+        <div className="jump-panel" role="listbox">
+          {hits.length ? hits.map((e, i) => (
+            <button key={e.to + e.label} type="button" role="option" aria-selected={i === sel}
+              className={'jump-item' + (i === sel ? ' sel' : '')}
+              onMouseEnter={() => setSel(i)} onClick={() => go(e)}>
+              <span className="jump-icon"><Icon n={e.icon} size={16} /></span>
+              <span className="jump-label">{e.label}</span>
+              <span className="muted jump-group">{e.group}</span>
+            </button>
+          )) : <div className="empty" style={{ padding: 16 }}>لا توجد أقسام مطابقة لـ "{needle}"</div>}
+        </div>
+      )}
+    </div>
+  );
+}

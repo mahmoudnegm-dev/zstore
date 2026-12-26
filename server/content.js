@@ -4,7 +4,7 @@
 // so they read correctly in both languages, while every label is translated.
 const LABELS = [
   ['Display', 'الشاشة'], ['Chipset', 'المعالج'], ['Camera', 'الكاميرا الخلفية'], ['Battery', 'البطارية'], ['Charging', 'الشحن'],
-  ['Front camera', 'الكاميرا الأمامية'], ['Memory', 'الذاكرة'], ['Storage', 'السعة'], ['OS', 'نظام التشغيل'], ['Network', 'الشبكة'],
+  ['Front camera', 'الكاميرا الأمامية'], ['Memory', 'الذاكرة'], ['RAM', 'الرام'], ['Storage', 'السعة'], ['OS', 'نظام التشغيل'], ['Network', 'الشبكة'],
   ['Build', 'الخامات'], ['Weight', 'الوزن'], ['Ports', 'المنافذ'], ['Warranty', 'الضمان'], ['Compatibility', 'التوافق'], ['Length', 'الطول'], ['Output', 'القدرة'],
 ];
 const LABEL_AR = Object.fromEntries(LABELS);
@@ -66,6 +66,31 @@ const PHONES = {
   'Xiaomi POCO M7 128GB': '6.88" IPS LCD, 120Hz|Snapdragon 685|50MP + 2MP depth|7000 mAh|33W wired',
   'Xiaomi POCO M6 128GB': '6.79" IPS LCD, 90Hz|MediaTek Helio G91 Ultra|108MP + 2MP depth|5030 mAh|33W wired',
   'Xiaomi POCO M6 Pro 256GB': '6.67" AMOLED, 120Hz|MediaTek Helio G99 Ultra|64MP + 8MP ultra-wide + 2MP macro|5000 mAh|67W wired',
+};
+
+// Base-config RAM per catalog model (GB). Only models whose standard RAM is
+// well established are listed; anything absent stays blank for the admin to
+// fill in rather than guessing. Used for the specs sheet, the products.ram
+// backfill (catalog v16) and new catalog inserts.
+const RAM_BY_NAME = {
+  'iPhone 17 Pro Max 256GB': '12GB', 'iPhone 17 Pro 256GB': '12GB', 'iPhone 17 256GB': '8GB', 'iPhone Air 256GB': '12GB',
+  'iPhone 16 Pro Max 256GB': '8GB', 'iPhone 16 Pro 256GB': '8GB', 'iPhone 16 Plus 128GB': '8GB', 'iPhone 16 128GB': '8GB',
+  'iPhone 15 Pro Max 256GB': '8GB', 'iPhone 15 Pro 256GB': '8GB', 'iPhone 15 Pro 256GB (مستعمل بحالة ممتازة)': '8GB',
+  'iPhone 15 128GB': '6GB', 'iPhone 14 Pro Max 256GB': '6GB', 'iPhone 14 128GB': '6GB',
+  'iPhone 13 Pro 256GB': '6GB', 'iPhone 13 Pro Max 256GB': '6GB', 'iPhone 13 128GB': '4GB', 'iPhone 11 128GB': '4GB',
+  'Samsung Galaxy S25 Ultra 512GB': '12GB', 'Samsung Galaxy S25 256GB': '12GB',
+  'Samsung Galaxy S24 Ultra 512GB': '12GB', 'Samsung Galaxy S24 Plus 256GB': '12GB', 'Samsung Galaxy S24 256GB': '8GB',
+  'Samsung Galaxy S23 256GB': '8GB', 'Samsung Galaxy S24 FE 256GB': '8GB',
+  'Samsung Galaxy A56 256GB': '8GB', 'Samsung Galaxy A55 256GB': '8GB', 'Samsung Galaxy A35 128GB': '6GB',
+  'Samsung Galaxy M54 256GB': '8GB', 'Samsung Galaxy M34 128GB': '6GB',
+  'Samsung Galaxy Z Fold 7 512GB': '12GB', 'Samsung Galaxy Z Fold 5 256GB': '12GB', 'Samsung Galaxy Z Fold 4 256GB': '12GB',
+  'Samsung Galaxy Z Flip 7 256GB': '12GB', 'Samsung Galaxy Z Flip 5 256GB': '8GB', 'Samsung Galaxy Z Flip 4 128GB': '8GB',
+  'Xiaomi 15 Ultra 512GB': '16GB', 'Xiaomi 15 512GB': '12GB', 'Xiaomi 15T Pro 512GB': '12GB', 'Xiaomi 15T 256GB': '12GB',
+  'Xiaomi 14T Pro 512GB': '12GB', 'Xiaomi 14T 512GB': '12GB',
+  'Xiaomi Redmi Note 14 Pro+ 256GB': '8GB', 'Xiaomi Redmi Note 14 Pro 256GB': '8GB', 'Xiaomi Redmi Note 14 128GB': '6GB',
+  'Xiaomi Redmi 13C 128GB': '4GB',
+  'Xiaomi POCO X7 Pro 512GB': '12GB', 'Xiaomi POCO F7 256GB': '12GB', 'Xiaomi POCO M7 Pro 256GB': '8GB',
+  'Xiaomi POCO M6 Pro 256GB': '8GB', 'Xiaomi POCO M6 128GB': '6GB',
 };
 
 const fam = name => {
@@ -176,6 +201,7 @@ function content(name) {
     const vals = PHONES[name].split('|');
     const keys = ['Display', 'Chipset', 'Camera', 'Battery', 'Charging'];
     const specs = keys.map((k, i) => ({ k, v: vals[i] || '' }));
+    if (RAM_BY_NAME[name]) specs.splice(2, 0, { k: 'RAM', v: RAM_BY_NAME[name] });
     specs.push({ k: 'OS', v: famKey === 'apple' ? 'iOS 26' : famKey === 'xiaomi' || famKey === 'redmi' || famKey === 'poco' ? 'Android 15 · HyperOS 2' : 'Android 15 · One UI 7' });
     specs.push({ k: 'Network', v: name === 'iPhone 11 128GB' ? '4G LTE' : '5G' });
     const f = FEATURES[famKey], u = USAGE[famKey];
@@ -185,5 +211,5 @@ function content(name) {
   if (!t) return null;
   return { specs: t.specs.map(([k, v]) => ({ k, v })), features: { ar: t.ar.f, en: t.en.f }, usage: { ar: t.ar.u, en: t.en.u } };
 }
-module.exports = { content, LABEL_AR, PHONES, ACC };
+module.exports = { content, LABEL_AR, PHONES, ACC, RAM_BY_NAME };
 
