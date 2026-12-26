@@ -1173,9 +1173,9 @@ async function publicSettings() {
   Object.assign(o, enterprise.loyaltySettings(o));
   for (const k of PUBLIC_KEYS) if (o[k] === undefined) o[k] = '';
   // owner contact defaults (admin-editable in Settings; only fill blanks)
-  if (!o.whatsapp) o.whatsapp = '201220569022';
-  if (!o.phone) o.phone = '01220569022';
-  if (!o.facebook) o.facebook = 'https://www.facebook.com/share/1J5JSoV8NY/';
+  if (!o.whatsapp || o.whatsapp === '201005824568') o.whatsapp = '201220569022';
+  if (!o.phone || o.phone === '01005824568') o.phone = '01220569022';
+  if (!o.facebook || /^https?:\/\/(www\.)?facebook\.com\/?$/.test(o.facebook)) o.facebook = 'https://www.facebook.com/share/1J5JSoV8NY/';
   return o;
 }
 app.get('/api/settings', requireAuth, async (req, res) => res.json({
