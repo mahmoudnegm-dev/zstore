@@ -77,6 +77,13 @@ function Shell({ me, onLogout }) {
   const [badges, setBadges] = useState({});
   const { pathname } = useLocation();
   useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    const k = e => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', k);
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', k); };
+  }, [open]);
   useEffect(() => { let on = true; const load = () => api('/notifications').then(d => on && setBadges(d.counts || {})).catch(() => {}); load(); const t = setInterval(load, 45000); return () => { on = false; clearInterval(t); }; }, [pathname]);
   const items = NAV.filter(n => allowed(me, n[3]));
   const groups = [...new Set(items.map(n => n[4]))];
@@ -86,8 +93,8 @@ function Shell({ me, onLogout }) {
   return (
     <div className="shell">
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
-      <aside className={'side' + (open ? ' open' : '')}>
-        <div className="logo"><span className="wordmark"><b>Z</b>.STORE</span></div>
+      <aside className={'side' + (open ? ' open' : '')} aria-hidden={false}>
+        <div className="logo side-head"><span className="wordmark"><b>Z</b>.STORE</span><button type="button" className="btn ghost sm side-close" onClick={() => setOpen(false)} aria-label="إغلاق القائمة"><Icon n="x" size={17} /></button></div>
         {groups.map(g => <React.Fragment key={g}>{g !== 'main' && <div className="grp">{g}</div>}{items.filter(n => n[4] === g).map(n => <NavLink key={n[0]} to={'/' + n[0]} end={n[0] === ''}><span><Icon n={n[2]} /></span>{n[1]}{n[0] === 'chats' && badges.chats > 0 && <b className="navbadge">{badges.chats}</b>}{n[0] === 'messages' && badges.messages > 0 && <b className="navbadge">{badges.messages}</b>}</NavLink>)}</React.Fragment>)}
       </aside>
       <div className="main">

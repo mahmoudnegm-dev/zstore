@@ -102,7 +102,9 @@ function FlashBar() {
   );
 }
 
-const waLink = (settings, text) => { const n = String(settings?.whatsapp || '').replace(/\D/g, ''); return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : null; };
+const waNum = settings => { let n = String(settings?.whatsapp || '201220569022').replace(/\D/g, ''); if (n.startsWith('01')) n = '20' + n.slice(1); return n || '201220569022'; };
+const waLink = (settings, text) => `https://wa.me/${waNum(settings)}?text=${encodeURIComponent(text)}`;
+const fbLink = settings => (/^https?:\/\//i.test(settings?.facebook || '') ? settings.facebook : 'https://www.facebook.com/share/1J5JSoV8NY/');
 const BRAND_ORDER = ['iphone', 'samsung', 'xiaomi', 'accessories'];
 const BRAND_LABEL = { iphone: 'iPhone', samsung: 'Samsung', xiaomi: 'Xiaomi', accessories: 'Accessories', parts: 'Parts', realme: 'Realme', honor: 'HONOR', vivo: 'vivo', infinix: 'Infinix', tecno: 'TECNO', huawei: 'Huawei', oneplus: 'OnePlus', motorola: 'Motorola', nothing: 'Nothing', 'nokia-hmd': 'Nokia / HMD', itel: 'Itel', oppo: 'OPPO', other: 'Other' };
 const PHONE_EXCLUDE = ['accessories', 'parts'];
@@ -349,6 +351,7 @@ function Shop() {
       <CompareTray />
       <StickyCartBar />
       <ChatFab />
+      <a className="wa-fab" href={waLink(settings, ar ? 'أهلاً Z.STORE، عاوز أستفسر' : 'Hello Z.STORE')} target="_blank" rel="noreferrer" aria-label="WhatsApp 01220569022"><Icon n="whatsapp" size={26} /></a>
       {toasts.length > 0 && <div className="toasts" aria-live="polite" role="status">{toasts.map(x => <div key={x.id} className={'toastx ' + x.kind}><span className="toastx-i"><Icon n={x.kind === 'err' ? 'x' : 'check'} size={15} /></span><span className="toastx-t">{x.m}</span></div>)}</div>}
       <span style={{ display: 'none' }}>{lang}</span>
     </Ctx.Provider>
@@ -491,6 +494,13 @@ function Header() {
   const nav = useNavigate();
   const { pathname } = useLocation();
   useEffect(() => { setOpen(false); setSOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    const k = e => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', k);
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', k); };
+  }, [open]);
   useEffect(() => { if (sOpen) sRef.current?.focus(); }, [sOpen]);
   useEffect(() => { if (!sOpen) return; const k = e => e.key === 'Escape' && setSOpen(false); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [sOpen]);
   // Live suggestions: debounced, race-guarded, best-effort (a failure never blocks normal search).
@@ -571,14 +581,16 @@ function Header() {
           {sugg && typeof sugg === 'object' && suggItems.length > 0 && <button type="submit" className="sugg-all">{t('see_all_results')} ←</button>}
         </div></div>}
       </form>}
-      <div id="mobile-nav" className={'mnav' + (open ? ' open' : '')} aria-hidden={!open}>
-        <h3>{t('menu')}</h3>
+      {open && <div className="mnav-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
+      <div id="mobile-nav" className={'mnav' + (open ? ' open' : '')} aria-hidden={!open} role="dialog" aria-modal="true" aria-label={t('menu')}>
+        <div className="mnav-head"><h3>{t('menu')}</h3><button type="button" className="btn ghost sm mnav-close" onClick={() => setOpen(false)} aria-label={ar ? 'إغلاق القائمة' : 'Close menu'}><Icon n="x" size={18} /></button></div>
         <NavLink to="/" end>{t('nav_home')}</NavLink>
         <details><summary>{t('nav_brands')} <Icon n="chevron" size={16} /></summary>
           {phoneBrands.map(c => <Link key={c.id} to={`/c/${c.slug}`}>{BRAND_LABEL[c.slug] || c.name}</Link>)}
           <Link to="/brands">{t('all_brands')}</Link>
         </details>
         <NavLink to="/offers">{t('nav_offers')}</NavLink><NavLink to="/repair">{t('nav_repair')}</NavLink><NavLink to="/warranty">{t('nav_warranty')}</NavLink><NavLink to="/trade-in">{t('nav_trade')}</NavLink><NavLink to="/track">{t('nav_track')}</NavLink><NavLink to="/wishlist">{t('nav_wishlist')} ({wishlist.count})</NavLink><NavLink to="/compare">{t('nav_compare')} ({compare.count})</NavLink><NavLink to="/cart">{t('cart')} ({cart.count})</NavLink><NavLink to="/account">{ar ? 'حسابي' : 'My account'}</NavLink><NavLink to="/contact">{t('nav_contact')}</NavLink><NavLink to="/chat">{ar ? 'المحادثة' : 'Chat'}</NavLink>
+        <div className="mnav-social"><a className="btn wa sm" href={wa} target="_blank" rel="noreferrer"><Icon n="whatsapp" size={16} /> واتساب <bdi>01220569022</bdi></a><a className="btn ghost sm" href={fbLink(settings)} target="_blank" rel="noreferrer"><Icon n="facebook" size={16} /> Facebook</a></div>
         <div style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center' }}><ThemeToggle /><LangToggle /></div>
       </div>
     </header>
@@ -595,7 +607,7 @@ function Footer() {
   const { t } = useLang();
   const [pages, setPages] = useState([]);
   useEffect(() => { api('/pages').then(setPages).catch(() => {}); }, []);
-  const fb = /^https?:\/\//i.test(settings.facebook || '') ? settings.facebook : null, wa = waLink(settings, t('wa_hi'));
+  const fb = fbLink(settings), wa = waLink(settings, t('wa_hi'));
   return (
     <footer className="site"><div className="container">
       <div className="brand"><Logo light /></div>
@@ -632,7 +644,7 @@ function Picture({ src, alt, eager, className, onClick }) {
   return a ? <picture><source srcSet={a} type="image/avif" />{img}</picture> : img;
 }
 // Only the video that is actually on screen loads and plays: one heavy clip at a time, poster first.
-function LazyVideo({ src, poster, className, label }) {
+function LazyVideo({ src, poster, className, label, controls }) {
   const ref = useRef(null);
   useEffect(() => {
     const v = ref.current; if (!v) return;
@@ -644,7 +656,7 @@ function LazyVideo({ src, poster, className, label }) {
     io.observe(v);
     return () => io.disconnect();
   }, [src]);
-  return <video ref={ref} className={className} poster={poster} muted loop playsInline preload="none" aria-label={label} />;
+  return <video ref={ref} className={className} poster={poster} muted loop playsInline preload="none" controls={!!controls} aria-label={label} />;
 }
 function Img({ src, alt, eager }) { return src ? <Picture src={src} alt={alt} eager={eager} /> : <span className="ph"><Icon n="phone" size={44} /></span>; }
 
@@ -871,6 +883,43 @@ function OfferCards({ offers }) {
     </div>))}</div>;
 }
 
+
+function VideoOffers({ items, title }) {
+  const { tr } = useShop(); const { t } = useLang();
+  const list = (items || []).filter(b => b.video);
+  if (!list.length) return null;
+  return <section className="sec voffers"><div className="container">
+    {title && <h2 className="title">{title}</h2>}
+    <div className="voffer-grid">{list.map(b => (
+      <article className="voffer" key={b.id}>
+        <LazyVideo className="voffer-vid" src={b.video} poster={b.image || undefined} label={tr(b.title) || 'offer video'} controls />
+        {(b.title || b.subtitle || b.button_text) && <div className="voffer-b">
+          {b.title && <h3 dir="auto">{tr(b.title)}</h3>}{b.subtitle && <p dir="auto">{tr(b.subtitle)}</p>}
+          {b.button_text && (/^https:\/\//i.test(b.link || '') ? <a className="btn sm" href={b.link} target="_blank" rel="noreferrer">{tr(b.button_text)}</a> : <Link className="btn sm" to={/^\/(?!\/)/.test(b.link || '') ? b.link : '/offers'}>{tr(b.button_text)}</Link>)}
+        </div>}
+      </article>))}
+    </div></div></section>;
+}
+function OwnerSection() {
+  const { settings } = useShop(); const { ar } = useLang();
+  const [photos, setPhotos] = useState(null);
+  useEffect(() => { let on = true; import('./ownerPhotos.js').then(m => on && setPhotos(m)).catch(() => {}); return () => { on = false; }; }, []);
+  return <section className="sec owner-sec" id="owner"><div className="container owner-grid">
+    <div className="owner-photos">
+      <img className="owner-main" src={photos?.OWNER_BLACK} alt={ar ? 'م. محمد زعويل — صاحب Z.STORE' : 'Eng. Mohamed Zewail — Z.STORE owner'} loading="lazy" />
+      <img className="owner-side" src={photos?.OWNER_WHITE} alt={ar ? 'داخل فرع Z.STORE' : 'Inside Z.STORE'} loading="lazy" />
+    </div>
+    <div className="owner-txt">
+      <span className="pill">{ar ? 'أصل الآيفون في مصر' : 'The original iPhone destination in Egypt'}</span>
+      <h2 className="title start">{ar ? 'م. محمد زعويل' : 'Eng. Mohamed Zewail'}</h2>
+      <p>{ar ? 'صاحب Z.STORE. أجهزة أصلية بضمان حقيقي، فحص ضمان برقم IMEI، وصيانة على إيد متخصصين — من أول اختيار جهازك لحد ما بعد البيع.' : 'Owner of Z.STORE. Genuine devices with a real warranty, IMEI warranty checks and specialist repair — from choosing your device to after-sales care.'}</p>
+      <div className="owner-cta">
+        <a className="btn wa" href={waLink(settings, ar ? 'أهلاً Z.STORE، عاوز أستفسر عن جهاز' : 'Hello Z.STORE')} target="_blank" rel="noreferrer"><Icon n="whatsapp" size={17} /> {ar ? 'كلّمنا واتساب' : 'WhatsApp us'} <bdi>01220569022</bdi></a>
+        <a className="btn ghost" href={fbLink(settings)} target="_blank" rel="noreferrer"><Icon n="facebook" size={17} /> {ar ? 'صفحتنا على فيسبوك' : 'Facebook page'}</a>
+      </div>
+    </div>
+  </div></section>;
+}
 
 // --- Enterprise wiring: stars, offer countdown/cards, newsletter, reviews ---
 function Stars({ value = 0, size = 16 }) {
@@ -1153,6 +1202,8 @@ function Home() {
       {all && all !== 'error' && Array.isArray(all.items) ? <Carousel label={t('all_products')}>{all.items.slice(0, 30).map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="spinner" />}
       <div style={{ textAlign: 'center', marginTop: 28 }}><Link className="btn" to="/products">{t('view_all')}</Link></div>
     </div></section>,
+    owner: <OwnerSection />,
+    homevideos: <VideoOffers items={d.home_videos} title={ar ? 'عروض بالفيديو' : 'Video offers'} />,
     services: <ServicesStrip />,
     // No site-wide reviews endpoint exists, so this never invents testimonials:
     // it points at the real per-product reviews instead.
@@ -1169,7 +1220,7 @@ function Home() {
   // Default layout = exactly the pre-sections homepage. When /sections returns
   // rows, its order + enabled flags win for the keyed blocks; trust/about/
   // location/contact (not admin keys) keep their relative anchors.
-  const DEFAULT_ORDER = ['hero', 'trust', 'brands', 'about', 'flash', 'recent', 'newest', 'featured', 'services', 'location', 'contact'];
+  const DEFAULT_ORDER = ['hero', 'trust', 'brands', 'about', 'owner', 'flash', 'homevideos', 'recent', 'newest', 'featured', 'services', 'location', 'contact'];
   let order = DEFAULT_ORDER;
   if (sections && sections.length) {
     const known = ['hero', 'flash', 'brands', 'featured', 'newest', 'deals', 'recent', 'services', 'reviews', 'newsletter'];
@@ -1182,9 +1233,10 @@ function Home() {
       order = [...keyed];
       const after = (anchor, keys) => { const i = order.indexOf(anchor); order.splice(i >= 0 ? i + 1 : order.length, 0, ...keys); };
       if (order.includes('hero')) after('hero', ['trust']);
-      if (order.includes('brands')) after('brands', ['about']);
-      else if (order.includes('hero')) after('trust', ['about']);
-      else order.unshift('about');
+      if (order.includes('brands')) after('brands', ['about', 'owner']);
+      else if (order.includes('hero')) after('trust', ['about', 'owner']);
+      else order.unshift('about', 'owner');
+      if (order.includes('flash')) after('flash', ['homevideos']);
       if (order.includes('services')) after('services', ['location', 'contact']);
       else order.push('location', 'contact');
     }
@@ -1224,6 +1276,7 @@ function OffersPage() {
       {active === 'error' && <p className="muted" role="status">{t('offers_load_error')}</p>}
       {hasActive && <><h2 className="title start">{t('offers_active')}</h2><ActiveOffers offers={active} /></>}
       {(d.offers || []).length > 0 && <div style={{ marginTop: hasActive ? 34 : 0 }}><OfferCards offers={d.offers} /></div>}
+      <VideoOffers items={d.offers_videos} title={ar ? 'عروض بالفيديو' : 'Video offers'} />
       {nothing && <div className="card empty-state"><span className="empty-ic"><Icon n="tag" size={32} /></span><h2>{t('offers')}</h2><p className="muted">{t('offers_none')}</p><Link className="btn" to="/products">{t('browse')}</Link></div>}
     </div>
     {dealItems.length > 0 && <div className="container sx"><h2 className="title">{t('deals')}</h2>

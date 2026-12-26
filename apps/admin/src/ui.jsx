@@ -107,7 +107,7 @@ export function VideoInput({ value, onChange }) {
   const pick = async e => {
     const file = e.target.files[0]; if (!file) return;
     try {
-      if (file.size > 8 * 1024 * 1024) throw new Error('الفيديو أكبر من 8MB، اضغطه أولاً (MP4/H.264)');
+      if (file.size > 5 * 1024 * 1024) throw new Error('الفيديو أكبر من 5MB، اضغطه أولاً (MP4/H.264) أو الصق رابط فيديو مباشر');
       const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('تعذر قراءة الملف')); r.readAsDataURL(file); });
       const r = await api('/upload', { method: 'POST', body: { data } });
       onChange(r.url);
@@ -120,6 +120,7 @@ export function VideoInput({ value, onChange }) {
       <input ref={ref} type="file" accept="video/mp4,video/webm" hidden onChange={pick} />
       <button type="button" className="btn ghost sm" onClick={() => ref.current.click()}>{value ? 'تغيير الفيديو' : 'رفع فيديو'}</button>
       {value && <button type="button" className="btn ghost sm" onClick={() => onChange('')}>حذف</button>}
+      <input className="input" dir="ltr" placeholder="أو الصق رابط فيديو مباشر https://.../offer.mp4" value={/^https:/.test(value || '') ? value : ''} onChange={e => onChange(e.target.value.trim())} />
     </div>
   );
 }

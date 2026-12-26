@@ -62,6 +62,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use('/api/backups/upload', express.raw({ type: 'application/octet-stream', limit: '20mb' }));
+app.use('/api/upload', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '10mb' }));
 app.use('/api', (req, res, next) => {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.is('application/json') && !req.is('application/octet-stream') && req.headers['content-length'] !== '0' && req.headers['content-length'] !== undefined)
@@ -179,7 +180,7 @@ app.post('/api/upload', requireAuth, async (req, res) => {
   if (!m) throw bad('ملف غير صالح (صورة png/jpg/webp/gif أو فيديو mp4/webm)');
   const isVideo = !!m[3];
   const buf = Buffer.from(m[4], 'base64');
-  if (buf.length > (isVideo ? 8 : 3) * 1024 * 1024) throw bad(isVideo ? 'الفيديو أكبر من 8MB، قم بضغطه' : 'الصورة أكبر من 3MB، قم بضغطها');
+  if (buf.length > (isVideo ? 5 : 3) * 1024 * 1024) throw bad(isVideo ? 'الفيديو أكبر من 5MB، اضغطه أو ضع رابط فيديو مباشر' : 'الصورة أكبر من 3MB، قم بضغطها');
   // the declared MIME is client-controlled: the bytes must prove the type
   if (!guards.declaredMatches(buf, m[1])) throw bad('محتوى الملف لا يطابق نوعه المعلن');
   const ext = isVideo ? m[3] : (m[2] === 'jpeg' ? 'jpg' : m[2]);
@@ -268,9 +269,17 @@ crud('expenses', 'expenses', 'expenses', ['category', 'amount', 'note', 'date', 
   order: 'date DESC, id DESC', search: ['category', 'note'], required: ['category', 'amount', 'date'], labels: { category: 'التصنيف', amount: 'المبلغ', date: 'التاريخ' },
   prepare: (b, cur, req) => { const a = b.amount === undefined ? undefined : num(b.amount); if (a !== undefined && a <= 0) throw bad('المبلغ يجب أن يكون أكبر من صفر'); if (b.date !== undefined && !isDate(b.date)) throw bad('تاريخ غير صالح'); return { category: str(b.category, 60), amount: a, note: str(b.note, 300), date: b.date, user_id: cur ? undefined : req.user.id }; },
 });
-crud('banners', 'banners', 'content', ['kind', 'title', 'subtitle', 'image', 'link', 'button_text', 'sort', 'active'], {
+const BANNER_KINDS = ['hero', 'offer', 'promo', 'home-video', 'offers-video', 'about-video'];
+const mediaUrlOk = v => !v || (/^(\/uploads\/[A-Za-z0-9._-]+|https:\/\/[^\s"'<>]+\.(mp4|webm)(\?[^\s"'<>]*)?)$/i.test(v) && v.length <= 400);
+crud('banners', 'banners', 'content', ['kind', 'title', 'subtitle', 'image', 'video', 'link', 'button_text', 'sort', 'active'], {
   order: 'kind, sort, id', viewPerm: 'content',
-  prepare: b => ({ kind: b.kind === undefined ? undefined : (['hero', 'offer', 'promo'].includes(b.kind) ? b.kind : 'hero'), title: str(b.title, 150), subtitle: str(b.subtitle, 300), image: str(b.image, 300), link: str(b.link, 300), button_text: str(b.button_text, 40), sort: b.sort === undefined ? undefined : int(b.sort), active: b.active === undefined ? undefined : (b.active ? 1 : 0) }),
+  prepare: b => {
+    const video = b.video === undefined ? undefined : str(b.video, 400);
+    if (video && !mediaUrlOk(video)) throw bad('رابط فيديو غير صالح (ارفع MP4/WebM أو ضع رابط https مباشر ينتهي بـ .mp4 أو .webm)');
+    const link = b.link === undefined ? undefined : str(b.link, 300);
+    if (link && !(/^(\/(?!\/)|https:\/\/)/.test(link) && !/[\s"'<>]/.test(link))) throw bad('رابط غير صالح');
+    return { kind: b.kind === undefined ? undefined : (BANNER_KINDS.includes(b.kind) ? b.kind : 'hero'), title: str(b.title, 150), subtitle: str(b.subtitle, 300), image: str(b.image, 300), video, link, button_text: str(b.button_text, 40), sort: b.sort === undefined ? undefined : int(b.sort), active: b.active === undefined ? undefined : (b.active ? 1 : 0) };
+  },
 });
 crud('pages', 'pages', 'content', ['slug', 'title', 'content', 'active'], {
   order: 'id', touch: true, required: ['title'],
@@ -1163,6 +1172,10 @@ async function publicSettings() {
   Object.assign(o, enterprise.tickerSettings(o));
   Object.assign(o, enterprise.loyaltySettings(o));
   for (const k of PUBLIC_KEYS) if (o[k] === undefined) o[k] = '';
+  // owner contact defaults (admin-editable in Settings; only fill blanks)
+  if (!o.whatsapp) o.whatsapp = '201220569022';
+  if (!o.phone) o.phone = '01220569022';
+  if (!o.facebook) o.facebook = 'https://www.facebook.com/share/1J5JSoV8NY/';
   return o;
 }
 app.get('/api/settings', requireAuth, async (req, res) => res.json({
@@ -1333,6 +1346,9 @@ pub.get('/home', async (req, res) => {
     hero: await db.all("SELECT * FROM banners WHERE kind='hero' AND active=1 ORDER BY sort,id"),
     offers: await db.all("SELECT * FROM banners WHERE kind='offer' AND active=1 ORDER BY sort,id"),
     promos: await db.all("SELECT * FROM banners WHERE kind='promo' AND active=1 ORDER BY sort,id"),
+    home_videos: await db.all("SELECT * FROM banners WHERE kind='home-video' AND active=1 AND video IS NOT NULL AND video<>'' ORDER BY sort,id"),
+    offers_videos: await db.all("SELECT * FROM banners WHERE kind='offers-video' AND active=1 AND video IS NOT NULL AND video<>'' ORDER BY sort,id"),
+    about_videos: await db.all("SELECT * FROM banners WHERE kind='about-video' AND active=1 AND video IS NOT NULL AND video<>'' ORDER BY sort,id"),
     featured: (await db.all(base + 'AND p.featured=1 ORDER BY p.id DESC LIMIT 12')).map(p => pubProduct(p)),
     newest: (await db.all(base + 'AND p.is_new=1 ORDER BY p.id DESC LIMIT 12')).map(p => pubProduct(p)),
     deals: (await db.all(base + 'AND p.price>0 AND p.old_price>p.price ORDER BY (p.old_price-p.price)/p.old_price DESC LIMIT 12')).map(p => pubProduct(p)),
@@ -1857,7 +1873,7 @@ async function bootstrap() {
     await db.run('INSERT INTO users(username,name,pass_hash,role) VALUES(?,?,?,?)', process.env.ZSTORE_ADMIN_USER || 'admin', 'مدير النظام', auth.hash(pw), 'admin');
     console.log('\n==============================================\n First run: admin account created\n   username: ' + (process.env.ZSTORE_ADMIN_USER || 'admin') + '\n   password: ' + pw + '\n Change it after first login.\n==============================================\n');
   }
-  const defaults = { shop_name: 'Z.STORE', tagline: 'متجر الموبايلات والإلكترونيات', phone: '', whatsapp: '', address: '', hours: 'يومياً 10 ص - 11 م', currency: 'ج.م', payment_methods: JSON.stringify(['كاش', 'فودافون كاش', 'إنستا باي', 'فيزا', 'تقسيط']), warranty_policy: 'ضمان على الأجهزة حسب المدة المحددة لكل منتج، ولا يشمل سوء الاستخدام.', repair_info: 'نستقبل أجهزتك للصيانة ونتابع الحالة معك خطوة بخطوة.', footer_text: '', delivery_fee: '0', free_delivery_over: '0', invoice_footer: 'شكراً لتعاملكم معنا', ...enterprise.TICKER_DEFAULTS, ...enterprise.LOYALTY_DEFAULTS };
+  const defaults = { shop_name: 'Z.STORE', tagline: 'متجر الموبايلات والإلكترونيات', phone: '01220569022', whatsapp: '201220569022', facebook: 'https://www.facebook.com/share/1J5JSoV8NY/', address: '', hours: 'يومياً 10 ص - 11 م', currency: 'ج.م', payment_methods: JSON.stringify(['كاش', 'فودافون كاش', 'إنستا باي', 'فيزا', 'تقسيط']), warranty_policy: 'ضمان على الأجهزة حسب المدة المحددة لكل منتج، ولا يشمل سوء الاستخدام.', repair_info: 'نستقبل أجهزتك للصيانة ونتابع الحالة معك خطوة بخطوة.', footer_text: '', delivery_fee: '0', free_delivery_over: '0', invoice_footer: 'شكراً لتعاملكم معنا', ...enterprise.TICKER_DEFAULTS, ...enterprise.LOYALTY_DEFAULTS };
   for (const [k, v] of Object.entries(defaults)) await db.run('INSERT IGNORE INTO settings(k,v) VALUES(?,?)', k, v);
   if (!(await db.get('SELECT 1 FROM categories LIMIT 1'))) { let i = 0; for (const [n, s] of [['iPhone', 'iphone'], ['Samsung', 'samsung'], ['Xiaomi', 'xiaomi'], ['إكسسوارات', 'accessories'], ['قطع غيار', 'parts']]) await db.run('INSERT INTO categories(name,slug,sort) VALUES(?,?,?)', n, s, i++); }
   if (!(await db.get('SELECT 1 FROM pages LIMIT 1'))) {
