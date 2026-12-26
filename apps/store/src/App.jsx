@@ -584,7 +584,6 @@ function Footer() {
       <div className="foot-bottom">
         <p className="copy">© {new Date().getFullYear()} Z.STORE · {t('rights')}</p>
         <p className="credit"><span className="credit-by">{t('credit_by')}</span><bdi className="credit-names">{t('credit')}</bdi></p>
-        <p className="copy demo-note">{t('demo_note')}</p>
       </div>
     </div></footer>
   );
@@ -1696,7 +1695,6 @@ function Cart() {
       {done.discountShown > 0 && !done.offerShown && !done.couponDiscShown && !done.loyaltyDiscShown && <p className="coupon-done"><Icon n="tag" size={15} /> {t('discount')}: <b dir="ltr">-{money(done.discountShown)}</b></p>}
       {Number(done.loyalty_points_earned) > 0 && <p className="coupon-done"><Icon n="star" size={15} /> {t('points_earned', { n: done.loyalty_points_earned })}</p>}
       <p className="muted">{t('order_confirm_note')}</p>
-      <p className="muted demo-note">{t('demo_note')}</p>
       {waLink(settings, done.text) && <a className="btn" href={waLink(settings, done.text)} target="_blank" rel="noreferrer">{t('send_wa')}</a>} <Link className="btn ghost" to="/account">{ar ? 'طلباتي' : 'My orders'}</Link> <Link className="btn ghost" to="/">{t('continue_shopping')}</Link>
     </div>
   );

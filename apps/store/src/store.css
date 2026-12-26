@@ -268,8 +268,6 @@ table.specs td:first-child{width:38%;font-weight:600}
 .wrow:last-of-type { border-bottom: 0; }
 .wrow span { color: var(--muted); }
 
-.demo-note{color:var(--muted);font-size:.8rem;line-height:1.7;opacity:.92;margin:10px 0 0}
-footer.site .demo-note{border-top:1px solid var(--line);padding-top:10px;margin-top:14px}
 
 
 
@@ -366,7 +364,6 @@ footer{background:#121317;color:#d9d5c9}
 footer a{color:#d9d5c9}
 footer h4,footer .brand{color:var(--accent)}
 .copy{color:#a8a396}
-.demo-note{color:var(--muted)}
 
 /* Spacing rhythm */
 .sec,section.sec{padding-block:clamp(36px,6vw,64px)}
@@ -418,7 +415,6 @@ footer .tag,footer .tagline,footer p{color:#b9b4a5}
 /* Fixes found in render review */
 @media(max-width:860px){.pd{grid-template-columns:minmax(0,1fr)}}
 footer .tl{color:#c4bfae;font-size:1rem}
-footer .copy,footer .demo-note{color:#aaa595}
 .panel .btn.green,.btn.green{background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-sm)}
 .panel .btn.green:hover,.btn.green:hover{background:var(--accent-d);filter:none}
 .wa-float,.waf{z-index:40}
@@ -693,7 +689,6 @@ footer.site .copy{margin:0}
 footer.site .credit{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:6px;margin:0;font-size:.9rem;color:#e9ecf3}
 footer.site .credit .credit-by{color:var(--gold);font-weight:700;font-size:.8rem;letter-spacing:.02em}
 footer.site .credit .credit-names{font-weight:800;color:#fff;letter-spacing:.01em}
-footer.site .demo-note{margin-top:10px!important}
 @media(max-width:640px){
   footer.site{padding:32px 0 22px}
   footer.site .tl{margin-bottom:18px;font-size:.92rem}
