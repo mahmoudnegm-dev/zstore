@@ -221,10 +221,12 @@ function calcTotals(input, products, opts) {
 
 /* ---------------- phase 2: ticker, checkout quote, loyalty, filters ---------------- */
 const TICKER_DEFAULT_ITEMS = [
-  'عروض Z.STORE شغالة دلوقتي — خصومات على أحدث الموبايلات::/offers',
-  'ضمان رسمي وفحص IMEI قبل التسليم',
-  'تقسيط متاح — اسألنا عن التفاصيل::/products',
-  'إكسسوارات أصلية: جرابات وشواحن وسماعات::/c/accessories',
+  'أجهزة أصلية بضمان حقيقي::/products',
+  'صيانة على إيد متخصصين::/repair',
+  'فروعنا: كفر الزيات ومدينة نصر::/contact',
+  'الدفع كاش أو InstaPay أو فودافون كاش أو Visa',
+  'تحقق من ضمان جهازك برقم IMEI من الموقع::/warranty',
+  'تابع حالة صيانة جهازك أونلاين::/repair',
 ];
 const TICKER_DEFAULTS = { ticker_enabled: '1', ticker_items: TICKER_DEFAULT_ITEMS.join('\n'), ticker_speed: '30' };
 
@@ -246,12 +248,12 @@ function parseTickerItems(raw) {
   return out;
 }
 
-/* Normalise the three ticker settings. Unset (undefined/null) -> defaults;
- * explicitly empty items stay empty (ticker hidden); speed clamped 5-120. */
+/* Normalise the three ticker settings. Unset or empty items -> seeded
+ * defaults (admin hides the ticker via ticker_enabled='0'); speed 5-120. */
 function tickerSettings(raw = {}) {
   const enabledRaw = raw.ticker_enabled;
   const enabled = enabledRaw === undefined || enabledRaw === null || enabledRaw === '' ? true : truthy(enabledRaw);
-  const itemsRaw = raw.ticker_items === undefined || raw.ticker_items === null ? TICKER_DEFAULTS.ticker_items : String(raw.ticker_items);
+  const itemsRaw = raw.ticker_items === undefined || raw.ticker_items === null || !String(raw.ticker_items).trim() ? TICKER_DEFAULTS.ticker_items : String(raw.ticker_items);
   const speedNum = num(raw.ticker_speed, NaN);
   const speed = Number.isFinite(speedNum) && speedNum > 0 ? Math.min(Math.max(Math.round(speedNum), 5), 120) : 30;
   const items = parseTickerItems(itemsRaw);

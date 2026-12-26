@@ -355,14 +355,19 @@ function Shop() {
  * Seamless loop via a duplicated set; pauses on hover/focus/touch and stops
  * entirely under prefers-reduced-motion (then it scrolls manually). */
 const TICKER_FALLBACK = [
-  { text: 'عروض Z.STORE شغالة دلوقتي — خصومات على أحدث الموبايلات', link: '/offers' },
-  { text: 'ضمان رسمي وفحص IMEI قبل التسليم', link: null },
-  { text: 'تقسيط متاح — اسألنا عن التفاصيل', link: '/products' },
+  { text: 'أجهزة أصلية بضمان حقيقي', link: '/products' },
+  { text: 'صيانة على إيد متخصصين', link: '/repair' },
+  { text: 'فروعنا: كفر الزيات ومدينة نصر', link: '/contact' },
+  { text: 'الدفع كاش أو InstaPay أو فودافون كاش أو Visa', link: null },
+  { text: 'تحقق من ضمان جهازك برقم IMEI من الموقع', link: '/warranty' },
+  { text: 'تابع حالة صيانة جهازك أونلاين', link: '/repair' },
 ];
 function tickerOf(settings) {
   const s = settings || {};
-  if (s.ticker && Array.isArray(s.ticker.items))
+  if (s.ticker && Array.isArray(s.ticker.items) && s.ticker.items.length)
     return { enabled: !!s.ticker.enabled, speed: Number(s.ticker.speed) || 30, items: s.ticker.items.filter(i => i && i.text) };
+  if (s.ticker && s.ticker.enabled === false && s.ticker_enabled === '0')
+    return { enabled: false, speed: 30, items: [] };
   if (s.ticker_enabled === undefined && s.ticker_items === undefined)
     return { enabled: true, speed: 30, items: TICKER_FALLBACK };
   const enabled = !(s.ticker_enabled === '0' || s.ticker_enabled === 0 || s.ticker_enabled === false);
