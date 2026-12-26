@@ -3,6 +3,7 @@
 // No WebSocket on Vercel - the store polls every few seconds, which is plenty for a shop.
 const crypto = require('crypto');
 const db = require('./db');
+const guards = require('./guards');
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{10,40}$/;
 const body1 = v => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, 2000);
@@ -80,7 +81,7 @@ function mount(ctx) {
     });
   }));
 
-  pub.post('/chat/start', noStore, limit(30, 3600e3), h(async (req, res) => {
+  pub.post('/chat/start', noStore, limit(30, 3600e3, { db: true }), h(async (req, res) => {
     await ready();
     const b = req.body || {};
     const name = str(b.name, 80);
@@ -153,7 +154,7 @@ function mount(ctx) {
   }));
 
   // attachment upload for a chat message (images, PDFs and office files)
-  pub.post('/chat/upload', noStore, limit(40, 600e3), h(async (req, res) => {
+  pub.post('/chat/upload', noStore, limit(40, 600e3, { db: true }), h(async (req, res) => {
     await ready();
     const t = String((req.body || {}).token || '');
     if (!TOKEN_RE.test(t)) throw new HttpError(401, 'ابدأ المحادثة الأول');
@@ -167,6 +168,8 @@ function mount(ctx) {
     if (!okImage && !okFile) throw bad('النوع غير مدعوم. صور أو PDF أو Word/Excel أو ZIP');
     const buf = Buffer.from(m[2], 'base64');
     if (buf.length > (okImage ? 3 : 5) * 1024 * 1024) throw bad(okImage ? 'الصورة أكبر من 3MB' : 'الملف أكبر من 5MB');
+    // declared MIME is client-controlled: bytes must prove the claimed type
+    if (!guards.declaredMatches(buf, mime)) throw bad('محتوى الملف لا يطابق نوعه المعلن');
     const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'application/pdf': 'pdf', 'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'text/plain': 'txt', 'text/csv': 'csv' })[mime] || (mime.split('/')[1] || 'bin').replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
     const name = crypto.randomBytes(12).toString('hex') + '.' + ext;
     await db.run('INSERT INTO images(name,mime,data) VALUES(?,?,?)', name, mime, buf);

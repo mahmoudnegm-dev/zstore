@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef, useId } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from './icons.jsx';
 import { api } from './api.js';
@@ -10,16 +10,28 @@ export function useLoad(path, deps = []) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [n, setN] = useState(0);
-  useEffect(() => { let on = true; setErr(''); api(path).then(d => on && setData(d)).catch(e => on && (setErr(e.message), setData(null))); return () => { on = false; }; }, [path, n, ...deps]);
+  // Clear on path change (not on reload): showing the previous query's rows
+  // (e.g. another product's devices) is worse than a brief spinner.
+  const prevPath = useRef(path);
+  useEffect(() => { let on = true; setErr(''); if (prevPath.current !== path) { prevPath.current = path; setData(null); } api(path).then(d => on && setData(d)).catch(e => on && (setErr(e.message), setData(null))); return () => { on = false; }; }, [path, n, ...deps]);
   return [data, () => setN(x => x + 1), err];
 }
 
+export function useDebounced(value, ms = 300) {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
+
 export function Modal({ title, onClose, children, footer, wide }) {
+  const titleId = useId();
+  const boxRef = useRef(null);
   useEffect(() => { const h = e => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
+  useEffect(() => { const el = boxRef.current; if (el && !el.contains(document.activeElement)) el.focus(); }, []);
   return (
     <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true">
-        <header><h3>{title}</h3><button className="btn ghost sm" onClick={onClose} aria-label="إغلاق"><Icon n="x" size={14} /></button></header>
+      <div ref={boxRef} tabIndex={-1} className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <header><h3 id={titleId}>{title}</h3><button className="btn ghost sm" onClick={onClose} aria-label="إغلاق"><Icon n="x" size={14} /></button></header>
         <div className="mb">{children}</div>
         {footer && <footer>{footer}</footer>}
       </div>
@@ -27,7 +39,13 @@ export function Modal({ title, onClose, children, footer, wide }) {
   );
 }
 
-export function Field({ label, children, full }) { return <div className={'field' + (full ? ' full' : '')}><label>{label}</label>{children}</div>; }
+export function Field({ label, children, full }) {
+  const id = useId();
+  const child = React.isValidElement(children) && ['input', 'select', 'textarea'].includes(children.type) && !children.props.id
+    ? React.cloneElement(children, { id }) : children;
+  const linked = child !== children;
+  return <div className={'field' + (full ? ' full' : '')}><label htmlFor={linked ? id : undefined}>{label}</label>{child}</div>;
+}
 
 /* Clear empty state: icon + title + optional hint/action, used where a bare
    "لا توجد بيانات" gives the admin nothing to do next. */
@@ -43,10 +61,11 @@ export function EmptyState({ icon = 'inbox', title, hint, action }) {
 }
 
 export function Table({ cols, rows, empty = 'لا توجد بيانات', onRow }) {
-  if (!rows) return <div className="spinner" />;
+  if (!rows) return <div className="spinner" aria-busy="true" />;
+  if (!Array.isArray(rows)) rows = [];
   return (
     <div className="tbl-wrap"><table className="t"><thead><tr>{cols.map((c, i) => <th key={i} className={c.num ? 'num' : ''}>{c.h}</th>)}</tr></thead>
-      <tbody>{rows.length ? rows.map((r, i) => <tr key={r.id ?? i} onClick={onRow ? () => onRow(r) : undefined} style={onRow ? { cursor: 'pointer' } : undefined}>{cols.map((c, j) => <td key={j} className={c.num ? 'num' : ''}>{c.r ? c.r(r) : r[c.k]}</td>)}</tr>) : <tr><td colSpan={cols.length} className="empty">{empty}</td></tr>}</tbody></table></div>
+      <tbody>{rows.length ? rows.map((r, i) => <tr key={r.id ?? i} onClick={onRow ? () => onRow(r) : undefined} tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRow(r); } } : undefined} style={onRow ? { cursor: 'pointer' } : undefined}>{cols.map((c, j) => <td key={j} className={c.num ? 'num' : ''}>{c.r ? c.r(r) : r[c.k]}</td>)}</tr>) : <tr><td colSpan={cols.length} className="empty">{empty}</td></tr>}</tbody></table></div>
   );
 }
 
@@ -65,6 +84,8 @@ export function ImageInput({ value, onChange }) {
   const pick = async e => {
     const file = e.target.files[0]; if (!file) return;
     try {
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('الصورة لازم تكون PNG أو JPEG أو WebP');
+      if (file.size > 12 * 1024 * 1024) throw new Error('الصورة أكبر من 12MB');
       const data = await resize(file);
       const r = await api('/upload', { method: 'POST', body: { data } });
       onChange(r.url);
@@ -113,7 +134,8 @@ function resize(file, max = 900) {
 // Generic CRUD page driven by a field config.
 export function CrudPage({ path, title, columns, fields, defaults = {}, search = true, canEdit = true, canDelete = true, extraTools, rowActions, beforeSave, transform, toForm }) {
   const [q, setQ] = useState('');
-  const [rows, reload, err] = useLoad(`/${path}${search && q ? `?q=${encodeURIComponent(q)}` : ''}`);
+  const dq = useDebounced(q);
+  const [rows, reload, err] = useLoad(`/${path}${search && dq ? `?q=${encodeURIComponent(dq)}` : ''}`);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -127,6 +149,7 @@ export function CrudPage({ path, title, columns, fields, defaults = {}, search =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
   const save = async () => {
+    if (busy) return;
     setBusy(true);
     try { const body = beforeSave ? beforeSave(form) : form; if (form.id) await api(`/${path}/${form.id}`, { method: 'PUT', body }); else await api(`/${path}`, { method: 'POST', body }); setForm(null); reload(); toast('تم الحفظ'); }
     catch (e) { toast(e.message, true); } finally { setBusy(false); }
@@ -136,12 +159,12 @@ export function CrudPage({ path, title, columns, fields, defaults = {}, search =
   return (
     <>
       <div className="tools">
-        {search && <input className="input" placeholder="بحث..." value={q} onChange={e => setQ(e.target.value)} />}
+        {search && <input className="input" placeholder="بحث..." aria-label="بحث" value={q} onChange={e => setQ(e.target.value)} />}
         {canEdit && <button className="btn" onClick={() => setForm({ ...defaults })}>+ إضافة</button>}
         {extraTools}
       </div>
-      {err && <div className="err">{err}</div>}
-      <Table cols={cols} rows={rows && (transform ? transform(rows) : rows)}
+      {err && <div className="err" role="alert">{err} <button type="button" className="btn ghost sm" onClick={reload}>إعادة المحاولة</button></div>}
+      <Table cols={cols} rows={err ? [] : rows && (transform ? transform(rows) : rows)}
         empty={q ? `لا نتائج مطابقة لـ "${q}"` : canEdit ? 'لا توجد بيانات بعد — اضغط «+ إضافة» للبدء' : 'لا توجد بيانات بعد'} />
       {form && (
         <Modal title={(form.id ? 'تعديل ' : 'إضافة ') + title} onClose={() => setForm(null)} footer={<><button className="btn ghost" onClick={() => setForm(null)}>إلغاء</button><button className="btn" disabled={busy} onClick={save}>حفظ</button></>}>

@@ -10,6 +10,7 @@ const { applyReal } = require('./real-photos');
 const { content, LABEL_AR, RAM_BY_NAME } = require('./content');
 const enterprise = require('./enterprise');
 const auth = require('./auth');
+const guards = require('./guards');
 const { requirePerm: P, requireAuth } = auth;
 
 const app = express();
@@ -81,38 +82,64 @@ function wrapRoutes(r) {
 }
 wrapRoutes(app);
 const hits = new Map();
-const limit = (n, ms) => (req, res, next) => {
+let limitDbWarned = false;
+/* Rate limiter. Default is the in-process window (fine for high-frequency
+ * chat typing/react calls). Security-sensitive, low-frequency endpoints
+ * pass { db: true }: the counter then lives in the rate_limits table, so
+ * the limit is shared across serverless instances and survives cold
+ * starts. If the DB counter errors, fall back to the in-process window
+ * rather than failing the request. */
+const limit = (n, ms, opts = {}) => (req, res, next) => {
   const k = req.path + '|' + req.ip, now = Date.now();
-  const a = (hits.get(k) || []).filter(t => now - t < ms);
-  if (a.length >= n) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
-  a.push(now); hits.set(k, a); next();
+  const memory = () => {
+    const a = (hits.get(k) || []).filter(t => now - t < ms);
+    if (a.length >= n) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
+    a.push(now); hits.set(k, a); next();
+  };
+  if (!opts.db) return memory();
+  guards.rateHit(k, ms).then(count => {
+    if (count > n) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
+    next();
+  }).catch(e => {
+    if (!limitDbWarned) { limitDbWarned = true; console.error('rate limit DB fallback:', e.message); }
+    memory();
+  });
 };
 setInterval(() => { const now = Date.now(); for (const [k, a] of hits) if (!a.some(t => now - t < 3600e3)) hits.delete(k); }, 600e3).unref();
 
 // ---------- auth ----------
-app.post('/api/auth/login', limit(30, 15 * 60e3), h(async (req, res) => {
+app.post('/api/auth/login', limit(30, 15 * 60e3, { db: true }), h(async (req, res) => {
   const username = str(req.body.username, 60) || '', password = String(req.body.password || '');
   const key = (req.ip || '') + '|' + username.toLowerCase();
-  if (auth.tooMany(key)) throw new HttpError(429, 'تم إيقاف المحاولات مؤقتاً، حاول بعد 15 دقيقة');
+  if (await auth.tooMany(key)) throw new HttpError(429, 'تم إيقاف المحاولات مؤقتاً، حاول بعد 15 دقيقة');
   const u = await db.get('SELECT * FROM users WHERE username=?', username);
   // Unknown/inactive user: burn the same scrypt work (dummy hash) so login
   // timing does not reveal whether the username exists.
   const okPw = u && u.active ? auth.verify(password, u.pass_hash) : auth.verifyDummy(password);
-  if (!okPw) { auth.fail(key); await log({ ip: req.ip }, 'login_failed', 'user', null, username); throw new HttpError(401, 'بيانات الدخول غير صحيحة'); }
-  auth.ok(key);
+  if (!okPw) { await auth.fail(key); await log({ ip: req.ip }, 'login_failed', 'user', null, username); throw new HttpError(401, 'بيانات الدخول غير صحيحة'); }
+  await auth.ok(key);
   auth.issue(res, u, req.secure);
   await log({ user: u, ip: req.ip }, 'login', 'user', u.id);
   res.json(me(u));
 }));
 function me(u) { return { id: u.id, username: u.username, name: u.name, role: u.role, role_label: auth.ROLE_LABELS[u.role], branch_id: u.branch_id == null ? null : Number(u.branch_id), perms: auth.PERMS[u.role] || [] }; }
-app.post('/api/auth/logout', h(async (req, res) => { await log(req, 'logout', 'user', req.user && req.user.id); auth.clear(res); res.json({ ok: true }); }));
+/* Logout revokes every session for the account (token_version bump), not
+ * just this cookie: a copied token dies too. Other devices must log in
+ * again - that is the point of a real logout. */
+app.post('/api/auth/logout', h(async (req, res) => {
+  await log(req, 'logout', 'user', req.user && req.user.id);
+  if (req.user) await auth.revokeSessions('users', req.user.id);
+  auth.clear(res); res.json({ ok: true });
+}));
 app.get('/api/auth/me', requireAuth, async (req, res) => res.json(me(req.user)));
 app.post('/api/auth/password', requireAuth, h(async (req, res) => {
   const { current, next } = req.body;
   const u = await db.get('SELECT * FROM users WHERE id=?', req.user.id);
   if (!auth.verify(String(current || ''), u.pass_hash)) throw bad('كلمة المرور الحالية غير صحيحة');
   if (!auth.passwordOk(String(next || ''))) throw bad('كلمة المرور الجديدة من 8 إلى ' + auth.MAX_PASSWORD + ' حرفاً');
-  await db.run('UPDATE users SET pass_hash=? WHERE id=?', auth.hash(String(next)), u.id);
+  await db.run('UPDATE users SET pass_hash=?, token_version=token_version+1 WHERE id=?', auth.hash(String(next)), u.id);
+  // every other session is revoked; re-issue this one so the user stays in
+  auth.issue(res, await db.get('SELECT id,token_version FROM users WHERE id=?', u.id), req.secure);
   await log(req, 'change_password', 'user', u.id); res.json({ ok: true });
 }));
 
@@ -136,8 +163,12 @@ app.put('/api/users/:id', P('users'), h(async (req, res) => {
   if (!ROLES.includes(role)) throw bad('دور غير صالح');
   if ((role !== 'admin' || !active) && u.role === 'admin' && (await db.get("SELECT COUNT(*) c FROM users WHERE role='admin' AND active=1 AND id<>?", uid)).c === 0) throw bad('لا يمكن إزالة آخر مدير نظام');
   if (uid === req.user.id && !active) throw bad('لا يمكنك إيقاف حسابك');
-  await db.run('UPDATE users SET name=?, role=?, active=?, branch_id=? WHERE id=?', str(b.name, 80) || u.name, role, active, b.branch_id ? int(b.branch_id) : null, uid);
-  if (b.password) { if (!auth.passwordOk(String(b.password))) throw bad('كلمة المرور من 8 إلى ' + auth.MAX_PASSWORD + ' حرفاً'); await db.run('UPDATE users SET pass_hash=? WHERE id=?', auth.hash(String(b.password)), uid); }
+  if (b.password && !auth.passwordOk(String(b.password))) throw bad('كلمة المرور من 8 إلى ' + auth.MAX_PASSWORD + ' حرفاً');
+  // password reset, role change or disable revokes the user's sessions
+  const revoke = !!b.password || role !== u.role || active !== Number(u.active);
+  await db.run(`UPDATE users SET name=?, role=?, active=?, branch_id=?${revoke ? ', token_version=token_version+1' : ''} WHERE id=?`, str(b.name, 80) || u.name, role, active, b.branch_id ? int(b.branch_id) : null, uid);
+  if (b.password) await db.run('UPDATE users SET pass_hash=? WHERE id=?', auth.hash(String(b.password)), uid);
+  if (revoke && uid === req.user.id && active) auth.issue(res, await db.get('SELECT id,token_version FROM users WHERE id=?', uid), req.secure);
   await log(req, 'update', 'user', uid, { role, active, password_reset: !!b.password }); res.json({ ok: true });
 }));
 
@@ -149,6 +180,8 @@ app.post('/api/upload', requireAuth, async (req, res) => {
   const isVideo = !!m[3];
   const buf = Buffer.from(m[4], 'base64');
   if (buf.length > (isVideo ? 8 : 3) * 1024 * 1024) throw bad(isVideo ? 'الفيديو أكبر من 8MB، قم بضغطه' : 'الصورة أكبر من 3MB، قم بضغطها');
+  // the declared MIME is client-controlled: the bytes must prove the type
+  if (!guards.declaredMatches(buf, m[1])) throw bad('محتوى الملف لا يطابق نوعه المعلن');
   const ext = isVideo ? m[3] : (m[2] === 'jpeg' ? 'jpg' : m[2]);
   const name = crypto.randomBytes(12).toString('hex') + '.' + ext;
   await db.run('INSERT INTO images(name,mime,data) VALUES(?,?,?)', name, isVideo ? 'video/' + m[3] : 'image/' + m[2], buf);
@@ -157,7 +190,10 @@ app.post('/api/upload', requireAuth, async (req, res) => {
 app.get('/uploads/:name', async (req, res) => {
   const r = await db.get('SELECT mime,data FROM images WHERE name=?', String(req.params.name).slice(0, 60));
   if (!r) return res.status(404).end();
-  res.setHeader('Content-Type', r.mime); res.setHeader('Cache-Control', 'public, max-age=604800, immutable'); res.end(r.data);
+  res.setHeader('Content-Type', r.mime); res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+  // documents/text download instead of rendering inline on our origin
+  if (!/^(image|video)\//.test(r.mime)) res.setHeader('Content-Disposition', 'attachment');
+  res.end(r.data);
 });
 
 // ---------- generic CRUD ----------
@@ -477,12 +513,26 @@ async function createSale(b, user) {
     const subtotal = lines.reduce((s2, l) => s2 + l.price * l.qty, 0);
     const discount = Math.min(Math.max(num(b.discount), 0), subtotal);
     const total = subtotal - discount;
+    /* Cashier discount cap: effective discount (invoice discount + any
+     * below-list price override) may not exceed the configured percent of
+     * the list subtotal (settings.pos_cashier_max_discount_percent,
+     * default 10; 100 disables). Managers/admins are uncapped. Invoicing
+     * a web order is exempt: its offer/coupon discount was already
+     * validated by the checkout rules, and blocking it would strand
+     * confirmed orders. */
+    const listSubtotal = lines.reduce((s2, l) => s2 + Number(l.p.price) * l.qty, 0);
+    if (user.role === 'cashier' && !b.order_id) {
+      const capPercent = guards.parseDiscountCap(await db.setting('pos_cashier_max_discount_percent', undefined));
+      if (guards.discountCapExceeded({ role: user.role, listSubtotal, total, capPercent }))
+        throw bad(`خصم الكاشير لا يتجاوز ${capPercent}% من إجمالي الأسعار، يلزم مدير لإتمام البيع بهذا الخصم`);
+    }
     let paid = b.paid === undefined || b.paid === null || b.paid === '' ? total : num(b.paid); paid = Math.min(Math.max(paid, 0), total);
     const customer_id = b.customer_id ? int(b.customer_id) : null;
     if (customer_id && !await db.get('SELECT 1 FROM customers WHERE id=?', customer_id)) throw bad('العميل غير موجود');
     if (paid < total && !customer_id) throw bad('البيع بالأجل يتطلب اختيار عميل');
     const cogs = lines.reduce((s2, l) => s2 + l.cost * l.qty, 0);
-    let branch_id = b.branch_id ? int(b.branch_id) : (user.branch_id || null);
+    // branch scoping: an assigned cashier always sells into their branch
+    let branch_id = guards.resolveSaleBranch(user, b.branch_id ? int(b.branch_id) : null);
     if (branch_id && !await db.get('SELECT 1 FROM branches WHERE id=?', branch_id)) throw bad('الفرع غير موجود');
     if (!branch_id) branch_id = (await db.get("SELECT id FROM branches WHERE active=1 ORDER BY id LIMIT 1"))?.id || null;
     /* Linked web order: lock it and refuse to invoice a cancelled order or
@@ -522,12 +572,12 @@ async function createSale(b, user) {
       // and credit loyalty earn now (no-op if already confirmed/counted).
       await applyOrderBenefits(order, 'completed');
     }
-    return { id: sid, invoice_no: inv, total, paid };
+    return { id: sid, invoice_no: inv, total, paid, discount, list_subtotal: listSubtotal, branch_id };
   });
 }
 app.post('/api/sales', P('sales'), h(async (req, res) => {
   const r = await createSale(req.body, req.user);
-  await log(req, 'sale', 'sales', r.id, { invoice: r.invoice_no, total: r.total, paid: r.paid }); res.json(r);
+  await log(req, 'sale', 'sales', r.id, { invoice: r.invoice_no, total: r.total, paid: r.paid, discount: r.discount, list_subtotal: r.list_subtotal, branch_id: r.branch_id }); res.json(r);
 }));
 app.get('/api/sales', P('sales', 'reports'), async (req, res) => {
   const w = [], p = [];
@@ -1115,9 +1165,17 @@ async function publicSettings() {
   for (const k of PUBLIC_KEYS) if (o[k] === undefined) o[k] = '';
   return o;
 }
-app.get('/api/settings', requireAuth, async (req, res) => res.json(await publicSettings()));
+app.get('/api/settings', requireAuth, async (req, res) => res.json({
+  ...(await publicSettings()),
+  pos_cashier_max_discount_percent: guards.parseDiscountCap(await db.setting('pos_cashier_max_discount_percent', undefined)),
+}));
 app.put('/api/settings', P('settings'), h(async (req, res) => {
   const ent = require('./enterprise');
+  if (req.body.pos_cashier_max_discount_percent !== undefined) {
+    const x = num(req.body.pos_cashier_max_discount_percent, NaN);
+    if (!Number.isFinite(x) || x < 0 || x > 100) throw bad('حد خصم الكاشير نسبة بين 0 و100');
+    await db.setSetting('pos_cashier_max_discount_percent', String(x));
+  }
   await db.tx(async () => {
     for (const k of PUBLIC_KEYS) if (req.body[k] !== undefined) {
       let v;
@@ -1257,7 +1315,7 @@ const pubProduct = (p, full) => {
   return applyReal(o);
 };
 // real visits only: the device is read from the actual user agent, the session id from the browser.
-pub.post('/track', limit(300, 3600e3), h(async (req, res) => {
+pub.post('/track', limit(300, 3600e3, { db: true }), h(async (req, res) => {
   const ua = String(req.headers['user-agent'] || '');
   const path = str(req.body.path, 180) || '/';
   const pid = req.body.product_id ? int(req.body.product_id) : null;
@@ -1277,19 +1335,21 @@ pub.get('/home', async (req, res) => {
     promos: await db.all("SELECT * FROM banners WHERE kind='promo' AND active=1 ORDER BY sort,id"),
     featured: (await db.all(base + 'AND p.featured=1 ORDER BY p.id DESC LIMIT 12')).map(p => pubProduct(p)),
     newest: (await db.all(base + 'AND p.is_new=1 ORDER BY p.id DESC LIMIT 12')).map(p => pubProduct(p)),
-    deals: (await db.all(base + 'AND p.old_price>p.price ORDER BY (p.old_price-p.price)/p.old_price DESC LIMIT 12')).map(p => pubProduct(p)),
+    deals: (await db.all(base + 'AND p.price>0 AND p.old_price>p.price ORDER BY (p.old_price-p.price)/p.old_price DESC LIMIT 12')).map(p => pubProduct(p)),
   });
 });
-const AR_BRAND_ALIAS = { 'سامسونج': 'samsung', 'ايفون': 'apple', 'آيفون': 'apple', 'ابل': 'apple', 'أبل': 'apple', 'شاومي': 'xiaomi', 'ريدمي': 'xiaomi', 'هونر': 'honor', 'ريلمي': 'realme', 'اوبو': 'oppo', 'أوبو': 'oppo', 'فيفو': 'vivo', 'انفينكس': 'infinix', 'إنفينكس': 'infinix', 'تكنو': 'tecno', 'هواوي': 'huawei', 'ون بلس': 'oneplus', 'موتورولا': 'motorola', 'ناثينج': 'nothing', 'نوكيا': 'nokia', 'ايتل': 'itel', 'آيتل': 'itel', 'جراب': 'accessories', 'اكسسوار': 'accessories', 'شاحن': 'charger' };
 pub.get('/products', async (req, res) => {
   const q = req.query, w = ['p.active=1'], p = [];
   if (q.q) {
     const raw = String(q.q).slice(0, 60).trim();
-    const like = '%' + enterprise.likeEscape(raw.toLowerCase()) + '%';
-    const alias = AR_BRAND_ALIAS[raw] || AR_BRAND_ALIAS[raw.toLowerCase()] || '';
-    w.push(`(LOWER(p.name) LIKE ?${LIKE_ESC} OR LOWER(p.brand) LIKE ?${LIKE_ESC} OR LOWER(COALESCE(c.name,'')) LIKE ?${LIKE_ESC} OR (? <> '' AND LOWER(p.brand)=?))`);
-    p.push(like, like, like, alias, alias.toLowerCase());
-    db.run('INSERT INTO search_terms(term) VALUES(?)', raw.slice(0, 120)).catch(() => {});
+    // Arabic-aware expansion shared with /search/suggest (enterprise.js):
+    // ايفون/آيفون -> iphone+apple, سامسونج -> samsung, موبايل alone -> phones,
+    // ة/ه + ي/ى + hamza normalised on both sides. The old exact-match alias
+    // map missed anything beyond the bare brand word (ايفون 15 returned []).
+    const clause = enterprise.buildSearchClause(raw, { name: 'p.name', brand: 'p.brand', category: 'c.name', slug: 'c.slug' });
+    if (clause) { w.push(clause.sql); p.push(...clause.params); }
+    else w.push('1=0');
+    if (raw) db.run('INSERT INTO search_terms(term) VALUES(?)', raw.slice(0, 120)).catch(() => {});
   }
   if (q.category) { w.push('(c.slug=? OR c.id=?)'); p.push(String(q.category), int(q.category, -1)); }
   if (q.brand) { w.push('p.brand=?'); p.push(String(q.brand)); }
@@ -1297,7 +1357,7 @@ pub.get('/products', async (req, res) => {
   if (q.min) { w.push('p.price>=?'); p.push(num(q.min)); }
   if (q.max) { w.push('p.price<=?'); p.push(num(q.max)); }
   if (q.in_stock) w.push('p.stock>0');
-  if (q.offers) w.push('p.old_price>p.price');
+  if (q.offers) w.push('p.price>0 AND p.old_price>p.price'); // price=0 = price-on-request, never a 100% deal
   // Phase 2 attribute filters: exact token match inside the comma lists
   // (colours/storages), or an active variant carrying that value. RAM matches
   // the products.ram column, with legacy specs JSON as a fallback.
@@ -1318,7 +1378,7 @@ pub.get('/products', async (req, res) => {
       p.push(ram, `"k"[[:space:]]*:[[:space:]]*"(ram|memory|الرام|الذاكرة العشوائية)"[^}]*"v"[[:space:]]*:[[:space:]]*"[^"]*${gb}[[:space:]]*(gb|جيجا)`);
     }
   }
-  const sort = { price_asc: 'p.price ASC', price_desc: 'p.price DESC', newest: 'p.id DESC', name: 'p.name' }[q.sort] || 'p.featured DESC, p.id DESC';
+  const sort = { price_asc: 'p.price<=0, p.price ASC', price_desc: 'p.price DESC', // unpriced last when sorting low->high newest: 'p.id DESC', name: 'p.name' }[q.sort] || 'p.featured DESC, p.id DESC';
   const lim = enterprise.clampLimit(q.limit, 24, 60), off = Math.max(int(q.offset, 0), 0);
   const from = `FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${w.join(' AND ')}`;
   const total = (await db.get(`SELECT COUNT(*) n ${from}`, ...p)).n;
@@ -1367,12 +1427,12 @@ const CUST_COOKIE = 'zs_cust', CUST_TTL = 30 * 24 * 3600e3;
 const normPhone = v => { let d = String(v || '').replace(/[^\d+]/g, ''); if (d.startsWith('+')) d = d.slice(1); if (d.startsWith('0020')) d = d.slice(4); if (d.startsWith('20') && d.length === 12) d = '0' + d.slice(2); return d; };
 const validPhone = d => /^\d{8,15}$/.test(d);
 const custSecure = req => process.env.NODE_ENV === 'production' || req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
-const custIssue = (req, res, a) => res.setHeader('Set-Cookie', `${CUST_COOKIE}=${encodeURIComponent(auth.sign({ aid: a.id, exp: Date.now() + CUST_TTL }))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${CUST_TTL / 1000}${custSecure(req) ? '; Secure' : ''}`);
+const custIssue = (req, res, a) => res.setHeader('Set-Cookie', `${CUST_COOKIE}=${encodeURIComponent(auth.sign({ aid: a.id, tv: Number(a.token_version || 0), exp: Date.now() + CUST_TTL }))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${CUST_TTL / 1000}${custSecure(req) ? '; Secure' : ''}`);
 const custClear = (req, res) => res.setHeader('Set-Cookie', `${CUST_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${custSecure(req) ? '; Secure' : ''}`);
 async function custAttach(req, _res, next) {
   try {
     const p = auth.unsign(auth.cookies(req)[CUST_COOKIE]);
-    if (p && p.aid) { const a = await db.get('SELECT id,name,phone,address FROM accounts WHERE id=?', int(p.aid)); if (a) req.customer = a; }
+    if (p && p.aid) { const a = await db.get('SELECT id,name,phone,address,email,photo,token_version FROM accounts WHERE id=?', int(p.aid)); if (a && auth.tokenVersionOk(p, a)) req.customer = a; }
     next();
   } catch (e) { next(e); }
 }
@@ -1390,7 +1450,7 @@ async function ensureCustomer(a) {
   return cid;
 }
 const noStore = (_req, res, next) => { res.setHeader('Cache-Control', 'private, no-store'); next(); };
-pub.post('/account/register', noStore, limit(10, 3600e3), h(async (req, res) => {
+pub.post('/account/register', noStore, limit(10, 3600e3, { db: true }), h(async (req, res) => {
   const b = req.body || {}, name = str(b.name, 100), phone = normPhone(b.phone), password = String(b.password || ''), address = str(b.address, 300) || null;
   if (!name || name.length < 2) throw bad('الاسم مطلوب');
   if (!validPhone(phone)) throw bad('رقم هاتف صحيح مطلوب');
@@ -1399,18 +1459,22 @@ pub.post('/account/register', noStore, limit(10, 3600e3), h(async (req, res) => 
   const r = await db.run('INSERT INTO accounts(name,phone,pass_hash,address,last_login) VALUES(?,?,?,?,NOW())', name, phone, auth.hash(password), address);
   const a = { id: r.insertId, name, phone, address }; try { await ensureCustomer(a); } catch (e) { console.error('ensureCustomer', e.message); } custIssue(req, res, a); res.json({ account: custOut(a) });
 }));
-pub.post('/account/login', noStore, limit(30, 3600e3), h(async (req, res) => {
+pub.post('/account/login', noStore, limit(30, 3600e3, { db: true }), h(async (req, res) => {
   const phone = normPhone(req.body && req.body.phone), password = String((req.body && req.body.password) || '');
   // Key on req.ip only (trust proxy is set): raw x-forwarded-for is
   // client-rotatable and would bypass the per-phone lockout.
   const key = 'cust:' + phone + ':' + (req.ip || '');
-  if (auth.tooMany(key)) throw new HttpError(429, 'محاولات كثيرة، جرّب بعد 15 دقيقة');
+  if (await auth.tooMany(key)) throw new HttpError(429, 'محاولات كثيرة، جرّب بعد 15 دقيقة');
   const a = validPhone(phone) ? await db.get('SELECT * FROM accounts WHERE phone=?', phone) : null;
   const okPw = a ? auth.verify(password, a.pass_hash) : auth.verifyDummy(password);
-  if (!okPw) { auth.fail(key); throw new HttpError(401, 'رقم الهاتف أو كلمة المرور غير صحيحة'); }
-  auth.ok(key); await db.run('UPDATE accounts SET last_login=NOW() WHERE id=?', a.id); custIssue(req, res, a); res.json({ account: custOut(a) });
+  if (!okPw) { await auth.fail(key); throw new HttpError(401, 'رقم الهاتف أو كلمة المرور غير صحيحة'); }
+  await auth.ok(key); await db.run('UPDATE accounts SET last_login=NOW() WHERE id=?', a.id); custIssue(req, res, a); res.json({ account: custOut(a) });
 }));
-pub.post('/account/logout', noStore, (req, res) => { custClear(req, res); res.json({ ok: true }); });
+// logout revokes every customer session for the account (token_version)
+pub.post('/account/logout', noStore, custAttach, h(async (req, res) => {
+  if (req.customer) await auth.revokeSessions('accounts', req.customer.id);
+  custClear(req, res); res.json({ ok: true });
+}));
 pub.get('/account/me', noStore, custAttach, h(async (req, res) => {
   if (!req.customer) return res.json({ account: null, orders: [], loyalty: { balance: 0 } });
   const rows = await db.all('SELECT id,code,subtotal,discount,offer_title,offer_discount,coupon_discount,loyalty_points,loyalty_discount,delivery_fee,coupon_code,total,status,payment_method,address,note,items,created_at FROM orders WHERE account_id=? ORDER BY id DESC LIMIT 100', req.customer.id);
@@ -1428,7 +1492,7 @@ pub.get('/account/me', noStore, custAttach, h(async (req, res) => {
     orders: rows.map(r => { let items = []; try { items = JSON.parse(r.items); } catch (_) {} return { ...r, items }; }),
   });
 }));
-pub.put('/account/me', noStore, custAttach, limit(30, 3600e3), h(async (req, res) => {
+pub.put('/account/me', noStore, custAttach, limit(30, 3600e3, { db: true }), h(async (req, res) => {
   if (!req.customer) throw new HttpError(401, 'سجّل الدخول أولاً');
   const b = req.body || {};
   const name = b.name === undefined ? req.customer.name : str(b.name, 100);
@@ -1437,12 +1501,16 @@ pub.put('/account/me', noStore, custAttach, limit(30, 3600e3), h(async (req, res
   const photo = b.photo === undefined ? (req.customer.photo || null) : (b.photo === null || b.photo === '' ? null : String(b.photo));
   if (!name || name.length < 2) throw bad('الاسم مطلوب');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw bad('البريد الإلكتروني غير صحيح');
-  if (photo && (!/^data:image\/(png|jpe?g|webp);base64,/.test(photo) || photo.length > 400000)) throw bad('الصورة كبيرة أو غير مدعومة');
+  if (photo) {
+    const pm = /^data:(image\/(png|jpe?g|webp));base64,([A-Za-z0-9+/=]+)$/.exec(photo);
+    if (!pm || photo.length > 400000 || !guards.declaredMatches(Buffer.from(pm[3], 'base64'), pm[1]))
+      throw bad('الصورة كبيرة أو غير مدعومة');
+  }
   await db.run('UPDATE accounts SET name=?, address=?, email=?, photo=? WHERE id=?', name, address, email, photo, req.customer.id);
   try { const cid = await ensureCustomer({ ...req.customer, name, address }); await db.run('UPDATE customers SET name=?, address=? WHERE id=?', name, address, cid); } catch (e) { console.error('customer sync', e.message); }
   res.json({ account: custOut({ ...req.customer, name, address, email, photo }) });
 }));
-pub.post('/orders', noStore, custAttach, limit(8, 3600e3), h(async (req, res) => {
+pub.post('/orders', noStore, custAttach, limit(8, 3600e3, { db: true }), h(async (req, res) => {
   // the store UI asks customers to sign in first; the API still accepts a guest order so a partial deploy can never break ordering
   const b = req.body, name = str(b.name, 100), phone = str(b.phone, 30);
   if (!name || !/^[0-9+\s-]{8,20}$/.test(phone || '')) throw bad('الاسم ورقم هاتف صحيح مطلوبان');
@@ -1450,6 +1518,13 @@ pub.post('/orders', noStore, custAttach, limit(8, 3600e3), h(async (req, res) =>
   const pickup = b.delivery === 'pickup', branchName = str(b.branch, 80);
   if (pickup) { if (!branchName) throw bad('اختر الفرع للاستلام'); }
   else if (!str(b.address, 300)) throw bad('العنوان مطلوب للتوصيل');
+  // Payment method is required and must be one the shop actually offers
+  // (the checkout UI enforces the same; empty used to slip through the API).
+  const paymentMethod = str(b.payment_method, 40);
+  if (!paymentMethod) throw bad('اختر طريقة الدفع');
+  const offeredMethods = (await publicSettings()).payment_methods;
+  if (Array.isArray(offeredMethods) && offeredMethods.length && !offeredMethods.includes(paymentMethod))
+    throw bad('طريقة دفع غير متاحة، اختر من طرق الدفع المتاحة');
   const redeemRequested = int(b.redeem_points != null ? b.redeem_points : b.loyalty_points, 0);
   if (redeemRequested < 0) throw bad('عدد نقاط غير صالح');
   // Points are money: only the signed-in account holder may spend them.
@@ -1491,13 +1566,17 @@ pub.post('/orders', noStore, custAttach, limit(8, 3600e3), h(async (req, res) =>
         varQty.set(v.id, (varQty.get(v.id) || 0) + qty);
         if (Number(v.stock) < varQty.get(v.id)) throw bad(`الكمية المطلوبة غير متاحة لهذا المتغير: ${p.name}${v.storage ? ' ' + v.storage : ''}${v.color ? ' ' + v.color : ''}`);
         if (!variantRows.some(x => x.id === v.id)) variantRows.push(v);
+        const vPrice = v.price == null ? Number(p.price) : Number(v.price);
+        if (!(vPrice > 0)) throw bad(`سعر ${p.name} يُحدد من المحل، فلا يمكن طلبه أونلاين — تواصل معنا لمعرفة السعر`);
         lines.push({
           product_id: p.id, name: p.name, qty,
-          price: v.price == null ? p.price : Number(v.price),
+          price: vPrice,
           color: v.color || str(it.color, 40), storage: v.storage || str(it.storage, 40),
           variant_id: v.id, variant_sku: v.sku || null,
         });
       } else {
+        // price<=0 = «السعر يُحدد من المحل»: never orderable online at 0 EGP.
+        if (!(Number(p.price) > 0)) throw bad(`سعر ${p.name} يُحدد من المحل، فلا يمكن طلبه أونلاين — تواصل معنا لمعرفة السعر`);
         lines.push({ product_id: p.id, name: p.name, qty, price: p.price, color: str(it.color, 40), storage: str(it.storage, 40), variant_id: null });
       }
     }
@@ -1545,6 +1624,7 @@ pub.post('/orders', noStore, custAttach, limit(8, 3600e3), h(async (req, res) =>
     });
     if (coupon && quote.coupon_error) throw bad(quote.coupon_error);
     if (quote.loyalty_error) throw bad(quote.loyalty_error);
+    if (quote.unpriced_lines) throw bad('فيه منتج سعره يُحدد من المحل في السلة، شيله وتواصل معنا لمعرفة سعره');
     if (quote.invalid_lines) throw bad('متغير غير متاح في السلة، حدّث الصفحة وحاول تاني');
     const addr = pickup ? 'استلام من الفرع: ' + branchName : str(b.address, 300);
     const note = (pickup ? '[استلام من الفرع] ' : '[توصيل للعنوان] ') + str(b.note, 500);
@@ -1552,7 +1632,7 @@ pub.post('/orders', noStore, custAttach, limit(8, 3600e3), h(async (req, res) =>
       name, phone, addr, note, JSON.stringify(lines), quote.subtotal, quote.discount,
       quote.offer ? quote.offer.id : null, quote.offer ? quote.offer.title : null, quote.offer_discount, quote.coupon_discount,
       quote.loyalty_points, quote.loyalty_discount,
-      quote.delivery_fee, quote.coupon_code, quote.total, str(b.payment_method, 40), req.customer ? req.customer.id : null);
+      quote.delivery_fee, quote.coupon_code, quote.total, paymentMethod, req.customer ? req.customer.id : null);
     const oid = r.insertId, code = 'ORD-' + String(oid).padStart(5, '0'); await db.run('UPDATE orders SET code=? WHERE id=?', code, oid);
     // No offer/coupon usage and no loyalty earn yet: the order is pending
     // and (for guests) the phone is unverified. applyOrderBenefits counts
@@ -1579,12 +1659,12 @@ pub.post('/orders', noStore, custAttach, limit(8, 3600e3), h(async (req, res) =>
   });
   res.json(out);
 }));
-pub.post('/contact', limit(6, 3600e3), h(async (req, res) => {
+pub.post('/contact', limit(6, 3600e3, { db: true }), h(async (req, res) => {
   const name = str(req.body.name, 100), body = str(req.body.body, 2000), phone = str(req.body.phone, 30);
   if (!name || !body) throw bad('الاسم والرسالة مطلوبان');
   await db.run('INSERT INTO messages(kind,name,phone,body) VALUES(?,?,?,?)', ['contact', 'repair', 'warranty'].includes(req.body.kind) ? req.body.kind : 'contact', name, phone, body); res.json({ ok: true });
 }));
-pub.post('/repairs/request', limit(6, 3600e3), h(async (req, res) => {
+pub.post('/repairs/request', limit(6, 3600e3, { db: true }), h(async (req, res) => {
   const b = req.body || {}, name = str(b.name, 100), phone = str(b.phone, 30), device = str(b.device, 100);
   if (!name || !phone || !device) throw bad('الاسم والهاتف ونوع الجهاز مطلوبة');
   if (!/^[0-9+\s-]{7,20}$/.test(phone)) throw bad('رقم الهاتف غير صالح');
@@ -1594,7 +1674,7 @@ pub.post('/repairs/request', limit(6, 3600e3), h(async (req, res) => {
   await db.run('INSERT INTO messages(kind,name,phone,body) VALUES(?,?,?,?)', 'repair', name, phone, 'طلب صيانة ' + code + ': ' + device + (b.issue ? ' - ' + str(b.issue, 300) : ''));
   res.json({ code });
 }));
-pub.post('/repairs/track', limit(20, 3600e3), h(async (req, res) => {
+pub.post('/repairs/track', limit(20, 3600e3, { db: true }), h(async (req, res) => {
   const key = String(req.body.code || '').replace(/[\s]/g, '').toUpperCase();
   const r = await db.get('SELECT code,device,status,price,paid,created_at,updated_at FROM repairs WHERE (code=? OR (imei IS NOT NULL AND imei=?)) AND phone=?', key, key, String(req.body.phone || '').trim());
   if (!r) throw new HttpError(404, 'لم يتم العثور على طلب بهذه البيانات'); res.json(r);
@@ -1719,6 +1799,11 @@ async function bootstrap() {
   try { await db.run('ALTER TABLE accounts ADD COLUMN customer_id INT NULL'); } catch (_) {}
   try { for (const a of await db.all('SELECT id,name,phone,address FROM accounts WHERE customer_id IS NULL')) await ensureCustomer(a); } catch (e) { console.error('account backfill', e.message); }
   try { await db.run('ALTER TABLE devices ADD COLUMN auto TINYINT NOT NULL DEFAULT 0'); } catch (_) {}
+  // session revocation + shared rate limits (additive; existing rows/tokens
+  // read as token_version 0, rate_limits is ephemeral and excluded from backups)
+  try { await db.run('ALTER TABLE users ADD COLUMN token_version INT NOT NULL DEFAULT 0'); } catch (_) {}
+  try { await db.run('ALTER TABLE accounts ADD COLUMN token_version INT NOT NULL DEFAULT 0'); } catch (_) {}
+  try { await db.run('CREATE TABLE IF NOT EXISTS rate_limits(k VARCHAR(255) PRIMARY KEY, n INT NOT NULL DEFAULT 0, window_start BIGINT NOT NULL DEFAULT 0, last_at BIGINT NOT NULL DEFAULT 0, INDEX ix_rate_limits_last(last_at))'); } catch (_) {}
   try { await db.run('ALTER TABLE accounts ADD COLUMN email VARCHAR(160) NULL'); } catch (_) {}
   try { await db.run('ALTER TABLE accounts ADD COLUMN photo MEDIUMTEXT NULL'); } catch (_) {}
   try { await db.run('ALTER TABLE orders ADD COLUMN account_id INT NULL'); } catch (_) {}

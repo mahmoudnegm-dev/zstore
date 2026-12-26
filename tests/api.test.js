@@ -105,11 +105,18 @@ test('expenses & reports', async () => {
 });
 test('public storefront: catalog, filters, product page, order flow, no cost leak', async () => {
   const list = await ok('anon3', 'GET', '/api/public/products?q=iPhone&sort=price_asc'); assert.ok(list.items.length >= 1);
+  for (const q of ['ايفون', 'آيفون', 'ايفون 15', 'موبايل ايفون']) {
+    const r = await ok('anon3', 'GET', '/api/public/products?q=' + encodeURIComponent(q));
+    assert.ok(r.items.some(x => x.id === S.ip), 'Arabic search finds iPhone: ' + q);
+  }
+  const sugg = await ok('anon3', 'GET', '/api/public/search/suggest?q=' + encodeURIComponent('ايفون'));
+  assert.ok(sugg.products.some(x => x.id === S.ip), 'suggest ايفون -> iPhone');
+  assert.ok(sugg.brands.includes('Apple'), 'suggest ايفون -> Apple brand');
   assert.equal(JSON.stringify(list).includes('"cost"'), false);
   const pd = await ok('anon3', 'GET', `/api/public/products/${S.ip}`); assert.deepEqual(pd.colors, ['Black', 'Natural']);
   const home = await ok('anon3', 'GET', '/api/public/home'); assert.ok(home.featured.length >= 1);
   // customer accounts: an order needs an account, and is linked to it
-  const g = await ok('anon7', 'POST', '/api/public/orders', { name: 'Guest', phone: '01222222222', address: 'Cairo', items: [{ product_id: S.case, qty: 1 }] });
+  const g = await ok('anon7', 'POST', '/api/public/orders', { name: 'Guest', phone: '01222222222', address: 'Cairo', payment_method: 'كاش', items: [{ product_id: S.case, qty: 1 }] });
   assert.equal((await ok('cash', 'GET', '/api/orders')).find(x => x.code === g.code).account_id, null, 'guest order is not linked to an account');
   assert.equal((await call('anon3', 'POST', '/api/public/account/register', { name: 'Sara', phone: '01222222222', password: 'short' })).status, 400);
   const acc = await ok('anon3', 'POST', '/api/public/account/register', { name: 'Sara', phone: '+20 122 222 2222', password: 'sara-pass-1', address: 'Cairo' });
@@ -120,7 +127,13 @@ test('public storefront: catalog, filters, product page, order flow, no cost lea
   assert.equal((await call('anon5', 'POST', '/api/public/account/login', { phone: '01222222222', password: 'wrong-pass' })).status, 401);
   assert.equal((await call('anon3', 'POST', '/api/public/orders', { name: 'A', phone: 'bad', address: 'x', items: [{ product_id: S.case, qty: 1 }] })).status, 400);
   assert.equal((await call('anon3', 'POST', '/api/public/orders', { name: 'Sara', phone: '01222222222', delivery: 'pickup', items: [{ product_id: S.case, qty: 1 }] })).status, 400, 'pickup needs a branch');
-  const o = await ok('anon3', 'POST', '/api/public/orders', { name: 'Sara', phone: '01222222222', address: 'Cairo', items: [{ product_id: S.case, qty: 2 }, { product_id: 999999, qty: 1 }].slice(0, 1) });
+  assert.equal((await call('anon3', 'POST', '/api/public/orders', { name: 'Sara', phone: '01222222222', address: 'Cairo', items: [{ product_id: S.case, qty: 1 }] })).status, 400, 'payment_method required');
+  assert.equal((await call('anon3', 'POST', '/api/public/orders', { name: 'Sara', phone: '01222222222', address: 'Cairo', payment_method: 'عملة وهمية', items: [{ product_id: S.case, qty: 1 }] })).status, 400, 'unknown payment method rejected');
+  const free = (await ok('admin', 'POST', '/api/products', { name: 'Unpriced Phone', brand: 'Nokia', category_id: S.cat, price: 0, old_price: 5000, stock: 5 })).id;
+  assert.equal((await call('anon3', 'POST', '/api/public/orders', { name: 'Sara', phone: '01222222222', address: 'Cairo', payment_method: 'كاش', items: [{ product_id: free, qty: 1 }] })).status, 400, 'zero-price (price-on-request) product cannot be ordered');
+  const deals = await ok('anon3', 'GET', '/api/public/products?offers=1&limit=60');
+  assert.ok(!deals.items.some(x => x.id === free), 'zero-price product is not a deal');
+  const o = await ok('anon3', 'POST', '/api/public/orders', { name: 'Sara', phone: '01222222222', address: 'Cairo', payment_method: 'كاش', items: [{ product_id: S.case, qty: 2 }, { product_id: 999999, qty: 1 }].slice(0, 1) });
   assert.equal(o.total, 600);
   const me = await ok('anon3', 'GET', '/api/public/account/me'); assert.equal(me.account.name, 'Sara'); assert.ok(me.orders.find(x => x.code === o.code));
   assert.equal(JSON.stringify(me).includes('pass_hash'), false);
@@ -179,8 +192,8 @@ test('H1: pending guest orders burn no coupon use and earn no loyalty; confirmat
   await ok('admin', 'POST', '/api/coupons', { code: 'SEC10', type: 'percent', value: 10, usage_limit: 1, per_phone_limit: 1, active: 1 });
   const couponUsed = async () => Number((await ok('admin', 'GET', '/api/coupons')).find(c => c.code === 'SEC10').used_count);
   const loyaltyBal = async phone => Number((await ok('admin', 'GET', '/api/loyalty?phone=' + phone)).balance);
-  const o1 = await ok('anon11', 'POST', '/api/public/orders', { name: 'Fake One', phone: '01555555555', address: 'Cairo', coupon_code: 'SEC10', items: [{ product_id: prod, qty: 1 }] });
-  const o2 = await ok('anon12', 'POST', '/api/public/orders', { name: 'Fake Two', phone: '01666666666', address: 'Cairo', coupon_code: 'SEC10', items: [{ product_id: prod, qty: 1 }] });
+  const o1 = await ok('anon11', 'POST', '/api/public/orders', { name: 'Fake One', phone: '01555555555', address: 'Cairo', coupon_code: 'SEC10', payment_method: 'كاش', items: [{ product_id: prod, qty: 1 }] });
+  const o2 = await ok('anon12', 'POST', '/api/public/orders', { name: 'Fake Two', phone: '01666666666', address: 'Cairo', coupon_code: 'SEC10', payment_method: 'كاش', items: [{ product_id: prod, qty: 1 }] });
   assert.equal(o1.coupon_discount, 100); assert.equal(o1.total, 900);
   assert.equal(await couponUsed(), 0, 'pending orders must not burn the single coupon use');
   assert.equal(await loyaltyBal('01555555555'), 0, 'pending guest order must not pre-credit loyalty');
@@ -251,4 +264,55 @@ test('mediums: LIKE wildcards escaped, negative limit clamped, password bound, c
   assert.equal((await poll.json()).chat.id, started.chat.id, 'chat poll works with token header (no URL token)');
   const adminView = await ok('admin', 'GET', `/api/chats/${started.chat.id}`);
   assert.equal(adminView.chat.token, undefined, 'admin chat view must not leak the guest bearer token');
+});
+
+test('hardening: upload magic-byte sniffing rejects spoofed types', async () => {
+  const htmlAsPng = 'data:image/png;base64,' + Buffer.from('<html><script>alert(1)</script></html>').toString('base64');
+  assert.equal((await call('admin', 'POST', '/api/upload', { data: htmlAsPng })).status, 400, 'html bytes declared as png');
+  const jpegAsPng = 'data:image/png;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]).toString('base64');
+  assert.equal((await call('admin', 'POST', '/api/upload', { data: jpegAsPng })).status, 400, 'jpeg bytes declared as png');
+  const started = await ok('anon16', 'POST', '/api/public/chat/start', { name: 'Up', phone: '01911111111' });
+  assert.equal((await call('anon16', 'POST', '/api/public/chat/upload', { token: started.token, data: htmlAsPng })).status, 400, 'chat upload sniffed too');
+  const pdf = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.7\nhello').toString('base64');
+  const up = await ok('anon16', 'POST', '/api/public/chat/upload', { token: started.token, data: pdf });
+  const served = await fetch(API + up.url);
+  assert.equal(served.status, 200);
+  assert.match(served.headers.get('content-disposition') || '', /attachment/, 'documents download, not render inline');
+});
+
+test('hardening: logout and password change revoke other sessions (token_version)', async () => {
+  await ok('admin', 'POST', '/api/users', { username: 'rev1', name: 'Rev', password: 'revoke-pass-1', role: 'cashier' }).catch(() => {});
+  await ok('revA', 'POST', '/api/auth/login', { username: 'rev1', password: 'revoke-pass-1' });
+  await ok('revB', 'POST', '/api/auth/login', { username: 'rev1', password: 'revoke-pass-1' });
+  assert.equal((await call('revB', 'GET', '/api/auth/me')).status, 200);
+  await ok('revA', 'POST', '/api/auth/logout', {});
+  assert.equal((await call('revB', 'GET', '/api/auth/me')).status, 401, 'logout revokes the other device token');
+  await ok('revA', 'POST', '/api/auth/login', { username: 'rev1', password: 'revoke-pass-1' });
+  await ok('revB', 'POST', '/api/auth/login', { username: 'rev1', password: 'revoke-pass-1' });
+  await ok('revA', 'POST', '/api/auth/password', { current: 'revoke-pass-1', next: 'revoke-pass-2' });
+  assert.equal((await call('revA', 'GET', '/api/auth/me')).status, 200, 'changer session re-issued');
+  assert.equal((await call('revB', 'GET', '/api/auth/me')).status, 401, 'password change revokes other sessions');
+  await ok('revA', 'POST', '/api/auth/password', { current: 'revoke-pass-2', next: 'revoke-pass-1' });
+  // customer account: logout revokes the second login
+  await ok('custA', 'POST', '/api/public/account/register', { name: 'Rev Cust', phone: '01922222222', password: 'cust-pass-1' });
+  await ok('custB', 'POST', '/api/public/account/login', { phone: '01922222222', password: 'cust-pass-1' });
+  assert.ok((await ok('custB', 'GET', '/api/public/account/me')).account);
+  await ok('custA', 'POST', '/api/public/account/logout', {});
+  assert.equal((await ok('custB', 'GET', '/api/public/account/me')).account, null, 'customer logout revokes other sessions');
+});
+
+test('hardening: cashier discount cap and branch scoping at POS', async () => {
+  const prod = (await ok('admin', 'POST', '/api/products', { name: 'CapProd', brand: 'Z', category_id: S.cat, price: 1000, cost: 500, stock: 10 })).id;
+  assert.equal((await call('cash', 'POST', '/api/sales', { items: [{ product_id: prod, qty: 1 }], discount: 200 })).status, 400, '20% cashier discount over 10% cap');
+  assert.equal((await call('cash', 'POST', '/api/sales', { items: [{ product_id: prod, qty: 1, price: 800 }] })).status, 400, 'price override counts toward cap');
+  const okSale = await ok('cash', 'POST', '/api/sales', { items: [{ product_id: prod, qty: 1 }], discount: 100 });
+  assert.equal(okSale.total, 900, 'exactly 10% passes');
+  const adminSale = await ok('admin', 'POST', '/api/sales', { items: [{ product_id: prod, qty: 1 }], discount: 500 });
+  assert.equal(adminSale.total, 500, 'admin uncapped');
+  const b1 = (await ok('admin', 'POST', '/api/branches', { name: 'Branch One' })).id;
+  const b2 = (await ok('admin', 'POST', '/api/branches', { name: 'Branch Two' })).id;
+  await ok('admin', 'POST', '/api/users', { username: 'cashb2', name: 'Branch Cashier', password: 'branch-pass-1', role: 'cashier', branch_id: b2 }).catch(() => {});
+  await ok('cashb2', 'POST', '/api/auth/login', { username: 'cashb2', password: 'branch-pass-1' });
+  const forced = await ok('cashb2', 'POST', '/api/sales', { items: [{ product_id: prod, qty: 1 }], branch_id: b1 });
+  assert.equal(Number(forced.branch_id), Number(b2), 'assigned cashier forced into own branch');
 });

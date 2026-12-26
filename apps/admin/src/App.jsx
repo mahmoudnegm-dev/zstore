@@ -44,10 +44,11 @@ const NAV = [
 export default function App() {
   const [me, setMe] = useState(undefined);
   const [toast, setToast] = useState(null);
-  const notify = useCallback((m, err) => { setToast({ m, err }); setTimeout(() => setToast(null), 2600); }, []);
+  const toastT = React.useRef(null);
+  const notify = useCallback((m, err) => { clearTimeout(toastT.current); setToast({ m, err }); toastT.current = setTimeout(() => setToast(null), 2600); }, []);
   useEffect(() => { setUnauthorizedHandler(() => setMe(null)); api('/auth/me').then(setMe).catch(() => setMe(null)); }, []);
   if (me === undefined) return <div className="spinner" />;
-  return <Toast.Provider value={notify}>{me ? <Shell me={me} onLogout={() => setMe(null)} /> : <Login onLogin={setMe} />}{toast && <div className={'toast' + (toast.err ? ' err' : '')} role="status"><Icon n={toast.err ? 'x' : 'check'} size={15} />{toast.m}</div>}</Toast.Provider>;
+  return <Toast.Provider value={notify}>{me ? <Shell me={me} onLogout={() => setMe(null)} /> : <Login onLogin={setMe} />}{toast && <div className={'toast' + (toast.err ? ' err' : '')} role={toast.err ? 'alert' : 'status'}><Icon n={toast.err ? 'x' : 'check'} size={15} />{toast.m}</div>}</Toast.Provider>;
 }
 
 function Login({ onLogin }) {
@@ -59,9 +60,11 @@ function Login({ onLogin }) {
     <div className="login"><form className="card login-card" onSubmit={submit}>
       <div className="logo" style={{ justifyContent: 'center' }}><span className="wordmark"><b>Z</b>.STORE</span></div>
       <p className="muted login-sub" style={{ textAlign: 'center', margin: 0 }}>لوحة تحكم الإدارة</p>
-      <input className="input" placeholder="اسم المستخدم" autoComplete="username" dir="ltr" value={f.username} onChange={e => setF({ ...f, username: e.target.value })} required autoFocus />
-      <input className="input" type="password" placeholder="كلمة المرور" autoComplete="current-password" dir="ltr" value={f.password} onChange={e => setF({ ...f, password: e.target.value })} required />
-      {err && <div className="err">{err}</div>}
+      <label className="sr-only" htmlFor="login-user">اسم المستخدم</label>
+      <input id="login-user" className="input" placeholder="اسم المستخدم" autoComplete="username" dir="ltr" value={f.username} onChange={e => setF({ ...f, username: e.target.value })} required autoFocus />
+      <label className="sr-only" htmlFor="login-pass">كلمة المرور</label>
+      <input id="login-pass" className="input" type="password" placeholder="كلمة المرور" autoComplete="current-password" dir="ltr" value={f.password} onChange={e => setF({ ...f, password: e.target.value })} required />
+      {err && <div className="err" role="alert">{err}</div>}
       <button className="btn block" disabled={busy}>{busy ? '...' : 'تسجيل الدخول'}</button>
     </form></div>
   );
@@ -89,7 +92,7 @@ function Shell({ me, onLogout }) {
       </aside>
       <div className="main">
         <div className="bar">
-          <button className="btn ghost sm menu-btn" onClick={() => setOpen(true)} aria-label="القائمة"><Icon n="menu" /></button>
+          <button className="btn ghost sm menu-btn" onClick={() => setOpen(o => !o)} aria-label="القائمة" aria-expanded={open}><Icon n="menu" /></button>
           <h1>{cur ? cur[1] : 'Z.STORE'}</h1>
           <JumpSearch me={me} items={items} />
           <span className="muted" style={{ fontSize: '.85rem' }}>{me.name} · <span className="badge ok">{me.role_label}</span></span>
@@ -139,22 +142,22 @@ function Notify() {
     const h = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
     document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
   }, []);
-  const total = d ? d.counts.messages + d.counts.orders + (d.counts.chats || 0) : 0;
-  useEffect(() => { if (total > seen) { try { localStorage.setItem('zs_notif_seen', String(total)); } catch (_) {} } }, [total]);
+  const total = d && d.counts ? (d.counts.messages || 0) + (d.counts.orders || 0) + (d.counts.chats || 0) : 0;
+  useEffect(() => { if (open && total > seen) { setSeen(total); try { localStorage.setItem('zs_notif_seen', String(total)); } catch (_) {} } }, [open, total, seen]);
   const fresh = total - seen;
   return (
     <div className="notify" ref={box}>
-      <button className="btn ghost sm bell" onClick={() => setOpen(o => !o)} aria-label="الإشعارات">
+      <button className="btn ghost sm bell" onClick={() => setOpen(o => !o)} aria-label="الإشعارات" aria-expanded={open}>
         <Icon n="mail" size={16} />{total > 0 && <span className={'nbadge' + (fresh > 0 ? ' hot' : '')}>{total}</span>}
       </button>
       {open && <div className="notifpanel">
         <div className="nphead">الإشعارات <span className="muted">{total}</span></div>
         {!d && <div className="empty">...</div>}
-        {d && d.orders.map(o => <NavLink key={'o' + o.id} to="/orders" className="npitem" onClick={() => setOpen(false)}>
+        {d && (d.orders || []).map(o => <NavLink key={'o' + o.id} to="/orders" className="npitem" onClick={() => setOpen(false)}>
           <b>طلب جديد {o.code}</b><span>{o.name} · {o.phone}</span><span className="muted">{Number(o.total).toLocaleString('en-US')} ج.م</span></NavLink>).slice(0, 4)}
         {d && (d.chats || []).map(c => <NavLink key={'c' + c.id} to="/chats" className="npitem" onClick={() => setOpen(false)}>
           <b>محادثة · {c.name}{c.admin_unread ? ` (${c.admin_unread})` : ''}</b><span>{(c.last_body || 'رسالة جديدة').slice(0, 70)}</span><span className="muted">{c.phone || ''}</span></NavLink>).slice(0, 4)}
-        {d && d.messages.map(m => <NavLink key={'m' + m.id} to="/messages" className="npitem" onClick={() => setOpen(false)}>
+        {d && (d.messages || []).map(m => <NavLink key={'m' + m.id} to="/messages" className="npitem" onClick={() => setOpen(false)}>
           <b>رسالة جديدة · {m.name}</b><span>{(m.body || '').slice(0, 70)}</span><span className="muted">{m.phone || ''}</span></NavLink>).slice(0, 4)}
         {d && !total && <div className="empty">لا توجد إشعارات جديدة</div>}
         <div className="npfoot"><NavLink to="/chats" onClick={() => setOpen(false)}>المحادثات</NavLink><NavLink to="/messages" onClick={() => setOpen(false)}>الرسائل</NavLink><NavLink to="/orders" onClick={() => setOpen(false)}>الطلبات</NavLink></div>
@@ -168,15 +171,24 @@ function PasswordBtn() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ current: '', next: '' });
   const [err, setErr] = useState('');
-  const save = async () => { try { await api('/auth/password', { method: 'POST', body: f }); setOpen(false); setF({ current: '', next: '' }); toast('تم تغيير كلمة المرور'); } catch (e) { setErr(e.message); } };
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (busy) return;
+    if (!f.current || f.next.length < 8) { setErr('اكتب كلمة المرور الحالية والجديدة (8 أحرف على الأقل)'); return; }
+    setBusy(true);
+    try { await api('/auth/password', { method: 'POST', body: f }); setOpen(false); setF({ current: '', next: '' }); toast('تم تغيير كلمة المرور'); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
   return <>
-    <button className="btn ghost sm" onClick={() => { setErr(''); setOpen(true); }}><Icon n="key" /></button>
-    {open && <div className="modal-bg"><div className="modal" style={{ width: 'min(420px,100%)' }}><header><h3>تغيير كلمة المرور</h3><button className="btn ghost sm" onClick={() => setOpen(false)}><Icon n="x" size={14} /></button></header>
+    <button className="btn ghost sm" onClick={() => { setErr(''); setOpen(true); }} aria-label="تغيير كلمة المرور" title="تغيير كلمة المرور"><Icon n="key" /></button>
+    {open && <div className="modal-bg"><div className="modal" style={{ width: 'min(420px,100%)' }}><header><h3>تغيير كلمة المرور</h3><button className="btn ghost sm" onClick={() => setOpen(false)} aria-label="إغلاق"><Icon n="x" size={14} /></button></header>
       <div className="mb" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <input className="input" type="password" placeholder="كلمة المرور الحالية" value={f.current} onChange={e => setF({ ...f, current: e.target.value })} />
-        <input className="input" type="password" placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" value={f.next} onChange={e => setF({ ...f, next: e.target.value })} />
-        {err && <div className="err">{err}</div>}</div>
-      <footer><button className="btn" onClick={save}>حفظ</button></footer></div></div>}
+        <label className="sr-only" htmlFor="pw-current">كلمة المرور الحالية</label>
+        <input id="pw-current" className="input" type="password" placeholder="كلمة المرور الحالية" autoComplete="current-password" value={f.current} onChange={e => setF({ ...f, current: e.target.value })} />
+        <label className="sr-only" htmlFor="pw-next">كلمة المرور الجديدة</label>
+        <input id="pw-next" className="input" type="password" placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" autoComplete="new-password" minLength={8} value={f.next} onChange={e => setF({ ...f, next: e.target.value })} />
+        {err && <div className="err" role="alert">{err}</div>}</div>
+      <footer><button className="btn" disabled={busy} onClick={save}>{busy ? '...' : 'حفظ'}</button></footer></div></div>}
   </>;
 }
 
@@ -223,12 +235,12 @@ function JumpSearch({ me, items }) {
   return (
     <div className="jump" ref={box}>
       <Icon n="search" size={15} />
-      <input ref={input} className="jump-input" value={q} placeholder="انتقل إلى… (Ctrl+K)" aria-label="بحث سريع عن قسم"
+      <input ref={input} className="jump-input" value={q} placeholder="انتقل إلى… (Ctrl+K)" aria-label="بحث سريع عن قسم" role="combobox" aria-expanded={open} aria-controls="jump-panel" aria-activedescendant={open && hits[sel] ? 'jump-' + sel : undefined}
         onChange={e => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={onKey} />
       {open && (
-        <div className="jump-panel" role="listbox">
+        <div className="jump-panel" id="jump-panel" role="listbox">
           {hits.length ? hits.map((e, i) => (
-            <button key={e.to + e.label} type="button" role="option" aria-selected={i === sel}
+            <button key={e.to + e.label} id={'jump-' + i} type="button" role="option" aria-selected={i === sel}
               className={'jump-item' + (i === sel ? ' sel' : '')}
               onMouseEnter={() => setSel(i)} onClick={() => go(e)}>
               <span className="jump-icon"><Icon n={e.icon} size={16} /></span>

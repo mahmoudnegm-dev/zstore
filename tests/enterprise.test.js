@@ -8,7 +8,8 @@ const { offerActive, offerDiscount, validateCouponRules, calcTotals, normalizeSe
   parseTickerItems, tickerSettings, bestOffer, checkoutQuote, loyaltyPoints,
   loyaltySettings, loyaltyRedemption, loyaltyOrderDelta, cartLines,
   orderBenefitsCounted, usageCountedEffective, loyaltyDesiredNet, loyaltyTransitionDelta, likeEscape, clampLimit, aggregateQty,
-  ramOf, validRam, syncRamSpecs, productMatchesFilters, facetsFromProducts } = require('../server/enterprise');
+  ramOf, validRam, syncRamSpecs, productMatchesFilters, facetsFromProducts,
+  normalizeSearchText, searchTermGroups, buildSearchClause } = require('../server/enterprise');
 
 const NOW = new Date('2026-12-26T12:00:00');
 const PRODUCTS = [
@@ -130,16 +131,17 @@ test('tickerSettings: unset keys get enabled + default lines + speed 30', () => 
   const d = tickerSettings({});
   assert.equal(d.ticker_enabled, '1');
   assert.equal(d.ticker_speed, '30');
-  assert.ok(d.ticker_items.includes('Z.STORE'));
+  assert.ok(d.ticker_items.length > 0);
   assert.equal(d.ticker.enabled, true);
   assert.ok(d.ticker.items.length >= 3);
   assert.equal(tickerSettings({ ticker_enabled: null, ticker_items: null, ticker_speed: null }).ticker.enabled, true);
 });
 
-test('tickerSettings: disabled / explicitly empty items hide it; speed clamped', () => {
+test('tickerSettings: disabled hides it, empty items fall back to seeded defaults; speed clamped', () => {
   assert.equal(tickerSettings({ ticker_enabled: '0', ticker_items: 'عرض' }).ticker.enabled, false);
-  assert.equal(tickerSettings({ ticker_enabled: '1', ticker_items: '' }).ticker.enabled, false, 'admin cleared items = hidden, not defaults');
-  assert.equal(tickerSettings({ ticker_items: '   \n | ' }).ticker.items.length, 0);
+  assert.equal(tickerSettings({ ticker_enabled: '0', ticker_items: '' }).ticker.enabled, false, 'hide via ticker_enabled=0');
+  assert.ok(tickerSettings({ ticker_enabled: '1', ticker_items: '' }).ticker.items.length >= 3, 'empty items = seeded defaults');
+  assert.equal(tickerSettings({ ticker_items: '   \n | ' }).ticker.items.length, 0, 'separator-only items parse to none');
   assert.equal(tickerSettings({ ticker_speed: '2' }).ticker_speed, '5');
   assert.equal(tickerSettings({ ticker_speed: '999' }).ticker_speed, '120');
   assert.equal(tickerSettings({ ticker_speed: 'abc' }).ticker_speed, '30');
@@ -473,4 +475,50 @@ test('likeEscape / clampLimit / aggregateQty: search and stock-demand hardening'
   assert.equal(agg.get(1), 5, 'duplicate lines sum');
   assert.equal(agg.get(2), 1);
   assert.equal(agg.size, 2);
+});
+
+test('Arabic search: brand synonyms, normalisation, generic terms, prefix suggest', () => {
+  assert.equal(normalizeSearchText('آيفون'), 'ايفون');
+  assert.equal(normalizeSearchText('شاشة حماية'), 'شاشه حمايه');
+  assert.equal(normalizeSearchText('على'), 'علي');
+  assert.equal(normalizeSearchText('ايفون ١٥'), 'ايفون 15');
+  const g = q => searchTermGroups(q).groups;
+  assert.ok(g('ايفون')[0].includes('iphone') && g('ايفون')[0].includes('apple'));
+  assert.deepEqual(g('آيفون'), g('ايفون'), 'hamza form expands identically');
+  assert.ok(g('سامسونج')[0].includes('samsung'));
+  assert.ok(g('شاومي')[0].includes('xiaomi'));
+  assert.ok(g('اوبو')[0].includes('oppo'));
+  assert.ok(g('ريلمي')[0].includes('realme'));
+  assert.ok(g('هواوي')[0].includes('huawei'));
+  assert.ok(g('هونر')[0].includes('honor'));
+  assert.ok(g('فيفو')[0].includes('vivo'));
+  assert.ok(g('نوكيا')[0].includes('nokia'));
+  assert.equal(g('ايفون 15').length, 2, 'brand + model tokens AND together');
+  assert.equal(g('موبايل سامسونج').length, 1, 'generic موبايل dropped next to a brand');
+  assert.equal(searchTermGroups('موبايل').genericOnly, true);
+  assert.equal(searchTermGroups('هاتف').genericOnly, true);
+  assert.ok(g('ايفو')[0].includes('iphone'), 'half-typed prefix expands for suggest');
+  const clause = buildSearchClause('ايفون', { name: 'p.name', brand: 'p.brand', category: 'c.name', slug: 'c.slug' });
+  assert.ok(clause.params.includes('%iphone%') && clause.params.includes('%apple%'));
+  assert.equal((clause.sql.match(/\?/g) || []).length, clause.params.length, 'placeholders match params');
+  const generic = buildSearchClause('موبايل', { name: 'p.name', slug: 'c.slug' });
+  assert.match(generic.sql, /NOT IN \('accessories','parts'\)/);
+  assert.equal(buildSearchClause('   ', { name: 'p.name' }), null);
+  assert.equal(buildSearchClause('%', { name: 'p.name' }), null, 'wildcard-only query matches nothing, never everything');
+});
+
+test('cartLines/checkoutQuote: zero-price (price-on-request) lines are invalid', () => {
+  const prods = [...PRODUCTS, { id: 9, name: 'Unpriced', brand: 'Nokia', category_id: 10, price: 0 }];
+  const lines = cartLines([{ id: 9, qty: 1 }, { id: 1, qty: 1 }], prods, VARIANTS);
+  assert.equal(lines[0].invalid, true);
+  assert.equal(lines[0].unpriced, true);
+  assert.equal(lines[1].invalid, undefined);
+  const q = checkoutQuote([{ id: 9, qty: 1 }], prods, { now: NOW, offers: [] });
+  assert.equal(q.unpriced_lines, 1);
+  assert.equal(q.invalid_lines, 1);
+  assert.equal(q.subtotal, 0);
+  // variant priced 0 explicitly is unpriced too; null variant price inherits
+  const v0 = cartLines([{ id: 1, qty: 1, variant_id: 21 }], prods,
+    [{ id: 21, product_id: 1, color: 'X', storage: '64GB', price: 0, stock: 1, active: 1 }]);
+  assert.equal(v0[0].unpriced, true);
 });

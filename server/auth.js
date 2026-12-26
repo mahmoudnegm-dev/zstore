@@ -72,8 +72,20 @@ function cookies(req) {
   return o;
 }
 const TTL = 12 * 3600 * 1000;
+/* Session revocation: every token carries the account's token_version (tv)
+ * at issue time and attach() compares it with the row on every request.
+ * Bumping the column (logout, password change/reset, role change, disable)
+ * therefore revokes every already-issued token immediately, on every
+ * instance. Tokens issued before this column existed have no tv and read
+ * as 0, matching the column default, so deploying does not log anyone out;
+ * the first bump revokes them too. */
+const tokenVersionOk = (payload, row) => Number((payload && payload.tv) || 0) === Number((row && row.token_version) || 0);
+async function revokeSessions(table, id) {
+  if (!['users', 'accounts'].includes(table)) throw new Error('bad table');
+  await db.run(`UPDATE ${table} SET token_version=token_version+1 WHERE id=?`, id);
+}
 function issue(res, user, secure) {
-  const tok = sign({ uid: user.id, exp: Date.now() + TTL });
+  const tok = sign({ uid: user.id, tv: Number(user.token_version || 0), exp: Date.now() + TTL });
   res.setHeader('Set-Cookie', `zs_sid=${encodeURIComponent(tok)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${TTL / 1000}${secure || process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
 }
 function clear(res) { res.setHeader('Set-Cookie', `zs_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); }
@@ -82,8 +94,8 @@ async function attach(req, _res, next) {
   try {
     const p = unsign(cookies(req).zs_sid);
     if (p) {
-      const u = await db.get('SELECT id,username,name,role,active,branch_id FROM users WHERE id=?', p.uid);
-      if (u && u.active) req.user = u;
+      const u = await db.get('SELECT id,username,name,role,active,branch_id,token_version FROM users WHERE id=?', p.uid);
+      if (u && u.active && tokenVersionOk(p, u)) req.user = u;
     }
     next();
   } catch (e) { next(e); }
@@ -95,11 +107,39 @@ const requirePerm = (...perms) => (req, res, next) => {
   res.status(403).json({ error: 'ليس لديك صلاحية لهذه العملية' });
 };
 
-// brute-force protection
+/* Brute-force protection: 5 failures lock the IP+identity pair for 15
+ * minutes from the last failure. Counters live in the rate_limits table so
+ * the lockout is shared across serverless instances and survives cold
+ * starts; the in-process map remains only as a fallback if the DB write
+ * fails (a login that cannot reach the DB fails anyway). Semantics are
+ * identical in both stores. */
+const LOCK_N = 5, LOCK_MS = 15 * 60 * 1000;
 const fails = new Map();
-function tooMany(key) { const f = fails.get(key); return f && f.n >= 5 && Date.now() - f.t < 15 * 60 * 1000; }
-function fail(key) { const f = fails.get(key) || { n: 0, t: 0 }; f.n++; f.t = Date.now(); fails.set(key, f); }
-function ok(key) { fails.delete(key); }
+const memTooMany = key => { const f = fails.get(key); return !!(f && f.n >= LOCK_N && Date.now() - f.t < LOCK_MS); };
+const memFail = key => { const f = fails.get(key); const now = Date.now(); if (!f || now - f.t >= LOCK_MS) fails.set(key, { n: 1, t: now }); else { f.n++; f.t = now; } };
+async function tooMany(key) {
+  try {
+    const r = await db.get('SELECT n,last_at FROM rate_limits WHERE k=?', 'fail:' + key);
+    if (r) return Number(r.n) >= LOCK_N && Date.now() - Number(r.last_at) < LOCK_MS;
+    return memTooMany(key);
+  } catch (_) { return memTooMany(key); }
+}
+async function fail(key) {
+  memFail(key);
+  try {
+    const k = 'fail:' + key, now = Date.now();
+    await db.tx(async () => {
+      await db.run('INSERT IGNORE INTO rate_limits(k,n,window_start,last_at) VALUES(?,0,?,0)', k, now);
+      const r = await db.get('SELECT n,last_at FROM rate_limits WHERE k=? FOR UPDATE', k);
+      const n = !r || now - Number(r.last_at) >= LOCK_MS ? 1 : Number(r.n) + 1;
+      await db.run('UPDATE rate_limits SET n=?, last_at=? WHERE k=?', n, now, k);
+    });
+  } catch (_) { /* memory fallback already recorded */ }
+}
+async function ok(key) {
+  fails.delete(key);
+  try { await db.run('DELETE FROM rate_limits WHERE k=?', 'fail:' + key); } catch (_) {}
+}
 
-module.exports = { sign, unsign, cookies, loadSecret, PERMS, ROLE_LABELS, can, hash, verify, verifyDummy, passwordOk, MAX_PASSWORD, issue, clear, attach, requireAuth, requirePerm, tooMany, fail, ok };
+module.exports = { sign, unsign, cookies, loadSecret, PERMS, ROLE_LABELS, can, hash, verify, verifyDummy, passwordOk, MAX_PASSWORD, issue, clear, attach, requireAuth, requirePerm, tooMany, fail, ok, tokenVersionOk, revokeSessions };
 

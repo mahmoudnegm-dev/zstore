@@ -3,7 +3,7 @@
 // best-effort calls use retries:1 so the UI never hangs on them).
 export async function api(path, opts = {}) {
   const method = opts.method || 'GET';
-  const tries = opts.retries || (method === 'GET' ? 3 : 1);
+  const tries = Math.max(1, opts.retries ?? (method === 'GET' ? 3 : 1));
   const timeout = opts.timeout || 25000;
   let last;
   for (let t = 0; t < tries; t++) {
@@ -14,7 +14,12 @@ export async function api(path, opts = {}) {
       if (r.status >= 500 && t < tries - 1) { last = new Error(j.error || j.message || 'حدث خطأ'); continue; }
       if (!r.ok) { const e = new Error(j.error || j.message || 'حدث خطأ'); e.status = r.status; e.data = j; throw e; }
       return j;
-    } catch (e) { last = e.name === 'AbortError' ? new Error('انتهت مهلة الاتصال') : e; if (e.message && !/fetch|Failed|timeout|مهلة|network/i.test(e.message) && e.name !== 'AbortError' && e.name !== 'TypeError') throw e; }
+    } catch (e) {
+      last = e.name === 'AbortError' ? new Error('انتهت مهلة الاتصال') : e;
+      // Only transport failures retry; a server 4xx (e.status set) is final,
+      // whatever words its message happens to contain.
+      if (e.status || (e.name !== 'AbortError' && e.name !== 'TypeError')) throw last;
+    }
     finally { clearTimeout(timer); }
   }
   throw last;

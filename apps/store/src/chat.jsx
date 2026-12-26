@@ -20,11 +20,12 @@ const clock = (s, ar) => {
   const p = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12; return `${h}:${m} ${p}`;
 };
 const dayKey = s => String(s || '').slice(0, 10);
+const localDay = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const dayLabel = (s, ar) => {
   const d = new Date(String(s).replace(' ', 'T')); if (isNaN(d)) return '';
   const today = new Date(); const y = new Date(Date.now() - 864e5);
-  if (dayKey(s) === dayKey(today.toISOString())) return ar ? 'اليوم' : 'Today';
-  if (dayKey(s) === dayKey(y.toISOString())) return ar ? 'أمس' : 'Yesterday';
+  if (localDay(d) === localDay(today)) return ar ? 'اليوم' : 'Today';
+  if (localDay(d) === localDay(y)) return ar ? 'أمس' : 'Yesterday';
   try { return d.toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long' }); } catch (_) { return dayKey(s); }
 };
 const size = n => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
@@ -44,7 +45,8 @@ const EMOJI = [
   '💜','🖤','🤍','💔','💯','🔥','✨','⭐','🎉','🎊','🎁','💰','💳','📱','📦','🚚',
   '✅','❌','⚠️','❓','❗','🕐','📅','📍','🔧','🛠️','🔋','🔌','🎧','⌚','🖥️','🛡️',
 ];
-const EMOJI_GROUPS = { 'وجوه': EMOJI.slice(0, 32), 'إيدين وقلوب': EMOJI.slice(32, 64), 'حاجات': EMOJI.slice(64) };
+const EMOJI_GROUPS = { faces: EMOJI.slice(0, 32), hands: EMOJI.slice(32, 64), things: EMOJI.slice(64) };
+const EMOJI_GROUP_LABEL = { faces: ['وجوه', 'Faces'], hands: ['إيدين وقلوب', 'Hands & hearts'], things: ['حاجات', 'Things'] };
 
 // polling hook: one request every `ms`, only while the tab is visible
 function usePoll(fn, ms, on) {
@@ -65,11 +67,11 @@ function usePoll(fn, ms, on) {
 }
 
 function EmojiPad({ onPick, ar }) {
-  const [g, setG] = useState('وجوه');
+  const [g, setG] = useState('faces');
   return (
     <div className="emoji-pad" role="dialog" aria-label={ar ? 'إيموجي' : 'Emoji'}>
-      <div className="emoji-tabs">{Object.keys(EMOJI_GROUPS).map(k => <button type="button" key={k} className={g === k ? 'on' : ''} onClick={() => setG(k)}>{k}</button>)}</div>
-      <div className="emoji-grid">{EMOJI_GROUPS[g].map(e => <button type="button" key={e} onClick={() => onPick(e)}>{e}</button>)}</div>
+      <div className="emoji-tabs">{Object.keys(EMOJI_GROUPS).map(k => <button type="button" key={k} className={g === k ? 'on' : ''} aria-pressed={g === k} onClick={() => setG(k)}>{EMOJI_GROUP_LABEL[k][ar ? 0 : 1]}</button>)}</div>
+      <div className="emoji-grid">{EMOJI_GROUPS[g].map(e => <button type="button" key={e} aria-label={e} onClick={() => onPick(e)}>{e}</button>)}</div>
     </div>
   );
 }
@@ -92,7 +94,7 @@ function Reactions({ r, mine, onPick }) {
   return (
     <div className="bubble-reacts">
       {entries.map(e => (
-        <button type="button" key={e} className={'rx' + (groups[e].own ? ' own' : '')} onClick={ev => { ev.stopPropagation(); onPick(e); }} title={groups[e].own ? 'إزالة التفاعل' : 'تفاعل'}>
+        <button type="button" key={e} className={'rx' + (groups[e].own ? ' own' : '')} onClick={ev => { ev.stopPropagation(); onPick(e); }} title={groups[e].own ? 'إزالة التفاعل' : 'تفاعل'} aria-label={e}>
           <span>{e}</span>{groups[e].n > 1 && <b>{groups[e].n}</b>}
         </button>
       ))}
@@ -111,7 +113,7 @@ function Bubble({ m, mine, q, ar, L, onAct, onReact, sel, onSelect }) {
         {m.kind === 'file' && m.attach_url && <a className="chat-file" href={m.attach_url} target="_blank" rel="noreferrer" download><Icon n="file" size={16} /><span><b>{m.attach_name || L('ملف', 'File')}</b><i>{L('اضغط للتحميل', 'Tap to download')}</i></span></a>}
         {!!m.body && <div className="txt">{m.body}</div>}
       </>}
-      <div className="meta"><span className="t">{clock(m.created_at, ar)}</span>{mine && <Ticks m={m} />}</div>
+      <div className="meta"><span className="t">{clock(m.created_at, ar)}</span>{mine && <Ticks m={m} />}{!del && !m.pending && <button type="button" className="bubble-more" aria-label={L('خيارات الرسالة', 'Message options')} aria-expanded={!!sel} onClick={e => { e.stopPropagation(); onSelect(sel ? null : m.id); }}>⋯</button>}</div>
       {!del && <Reactions r={m.reactions} mine="customer" onPick={e => onReact(m, e)} />}
       {sel && <div className="bubble-actions" onClick={e => e.stopPropagation()}>
         <div className="react-row">{QUICK_REACTIONS.map(e => <button type="button" key={e} className={'react-pick' + (((m.reactions || {}).customer) === e ? ' on' : '')} onClick={() => onReact(m, e)}>{e}</button>)}</div>
@@ -144,6 +146,7 @@ export function ChatPage({ settings, account }) {
   const [att, setAtt] = useState(null);          // {url,mime,kind,name,size}
   const [upBusy, setUpBusy] = useState(false);
   const [flash, setFlash] = useState('');
+  const [loadErr, setLoadErr] = useState('');
   const lastId = useRef(0);
   const boxRef = useRef(null);
   const stick = useRef(true);
@@ -192,7 +195,7 @@ export function ChatPage({ settings, account }) {
   usePoll(load, pollMs, !!token);
 
   useEffect(() => { if (account && account.acct && !name) setName(account.acct.name || ''); }, [account, name]);
-  useEffect(() => { if (token) load().catch(() => {}); }, [token, load]);
+  useEffect(() => { if (token) load().then(() => setLoadErr('')).catch(e => setLoadErr(e.message)); }, [token, load]);
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(''), 1800); return () => clearTimeout(t); }, [flash]);
 
   const start = async e => {
@@ -212,7 +215,8 @@ export function ChatPage({ settings, account }) {
     e && e.preventDefault();
     const body = (override && override.body !== undefined ? override.body : text).trim();
     const file = (override && override.att !== undefined ? override.att : att);
-    if ((!body && !file) || busy) return;
+    if ((!body && !file) || busy) return false;
+    if (chat && chat.status === 'closed') { setErr(L('المحادثة مغلقة — ابدأ محادثة جديدة من المتجر', 'This chat is closed')); return false; }
     setBusy(true); setErr('');
     const tmpId = 'tmp' + Date.now();
     const optimistic = {
@@ -230,10 +234,12 @@ export function ChatPage({ settings, account }) {
         setMsgs(cur => cur.map(m => (m.id === tmpId ? { ...m, id: r.id, pending: false } : m)));
       }
       stopTyping();
+      return true;
     } catch (x) {
       setErr(x.message);
       setMsgs(cur => cur.filter(m => m.id !== tmpId));
       setText(body); if (file) setAtt(file); setReply(rep);
+      return false;
     } finally { setBusy(false); }
   };
 
@@ -283,8 +289,8 @@ export function ChatPage({ settings, account }) {
     }
     if (kind === 'forward') {
       const f = m.kind === 'image' || m.kind === 'file' ? { url: m.attach_url, mime: m.attach_mime, kind: m.kind, name: m.attach_name } : null;
-      await send(null, { body: m.body || '', att: f, forwarded: true });
-      setFlash(L('تمت إعادة توجيه الرسالة', 'Message forwarded'));
+      if (await send(null, { body: m.body || '', att: f, forwarded: true }))
+        setFlash(L('تمت إعادة توجيه الرسالة', 'Message forwarded'));
       return;
     }
     if (kind === 'delete') {
@@ -300,7 +306,7 @@ export function ChatPage({ settings, account }) {
   const addEmoji = em => {
     const el = inputRef.current;
     const at = el && typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
-    const next = text.slice(0, at) + em + text.slice(at);
+    const next = (text.slice(0, at) + em + text.slice(at)).slice(0, 2000);
     setText(next);
     setTimeout(() => { if (el) { el.focus(); el.selectionStart = el.selectionEnd = at + em.length; } }, 0);
   };
@@ -308,6 +314,9 @@ export function ChatPage({ settings, account }) {
   const byId = useMemo(() => Object.fromEntries(msgs.map(m => [String(m.id), m])), [msgs]);
   const qOf = m => (m.reply_to ? byId[String(m.reply_to)] : null);
 
+  if (token && !chat && !loadErr) {
+    return <div className="container chat-wrap"><div className="chat-card chat-intro"><div className="spinner" aria-busy="true" /></div></div>;
+  }
   if (!token || !chat) {
     return (
       <div className="container chat-wrap">
@@ -319,7 +328,7 @@ export function ChatPage({ settings, account }) {
           <form onSubmit={start} className="chat-form">
             <label>{L('اسمك', 'Your name')}<input className="input" value={name} onChange={e => setName(e.target.value)} placeholder={L('اكتب اسمك', 'Your name')} maxLength={80} required autoFocus /></label>
             <label>{L('رقم الموبايل (اختياري)', 'Phone (optional)')}<input className="input" value={phone} onChange={e => setPhone(e.target.value)} placeholder="01xxxxxxxxx" dir="ltr" maxLength={20} /></label>
-            {err && <div className="err">{err}</div>}
+            {(err || loadErr) && <div className="err" role="alert">{err || loadErr}</div>}
             <button className="btn block" disabled={starting}>{starting ? '...' : L('ابدأ المحادثة', 'Start chat')}</button>
             <p className="chat-fine">{L('مش لازم حساب - اكتب اسمك وابدأ. لو عندك حساب سجّل الدخول من ', 'No account needed - just your name. Already have one? Sign in from ')}<Link to="/account">{L('حسابي', 'My account')}</Link>.</p>
           </form>
@@ -330,7 +339,7 @@ export function ChatPage({ settings, account }) {
 
   const hasAccount = !!(account && account.acct);
   const sub = typing ? L('بيكتب...', 'typing...') : (chat.status === 'closed' ? L('المحادثة مغلقة', 'Chat closed') : L('محادثة مباشرة مع المتجر', 'Live chat with the store'));
-  const canSend = !!(text.trim() || att) && !busy && !upBusy;
+  const canSend = !!(text.trim() || att) && !busy && !upBusy && chat.status !== 'closed';
 
   return (
     <div className="container chat-wrap">
@@ -366,14 +375,14 @@ export function ChatPage({ settings, account }) {
         {reply && (
           <div className="chat-replying">
             <div className="q"><b>{reply.author === 'customer' ? L('أنت', 'You') : L('المتجر', 'Store')}</b><span>{String(reply.body || (reply.kind === 'image' ? L('صورة', 'photo') : L('ملف', 'file'))).slice(0, 80)}</span></div>
-            <button className="btn ghost sm" onClick={() => setReply(null)} aria-label="x"><Icon n="x" size={13} /></button>
+            <button className="btn ghost sm" onClick={() => setReply(null)} aria-label={L('إلغاء', 'Cancel')}><Icon n="x" size={13} /></button>
           </div>
         )}
         {att && (
           <div className="chat-att">
             {att.kind === 'image' ? <img src={att.url} alt="" /> : <span className="ico"><Icon n="file" size={18} /></span>}
             <div className="info"><b>{att.name}</b><i>{size(att.size || 0)}</i></div>
-            <button className="btn ghost sm" onClick={() => setAtt(null)} aria-label="x"><Icon n="x" size={13} /></button>
+            <button className="btn ghost sm" onClick={() => setAtt(null)} aria-label={L('إلغاء', 'Cancel')}><Icon n="x" size={13} /></button>
           </div>
         )}
         {!hasAccount && msgs.some(m => m.author === 'customer') && (
@@ -382,13 +391,14 @@ export function ChatPage({ settings, account }) {
             <Link className="btn sm" to="/account">{L('اعمل أكونت', 'Create account')}</Link>
           </div>
         )}
-        {err && <div className="chat-err">{err}</div>}
+        {chat.status === 'closed' && <div className="chat-err" role="status">{L('المحادثة مغلقة من المتجر. لو محتاج حاجة تانية كلّمنا على واتساب أو ابدأ من صفحة التواصل.', 'This chat was closed by the store. Message us on WhatsApp or via the contact page if you need anything else.')}</div>}
+        {err && <div className="chat-err" role="alert">{err}</div>}
         {emoji && <EmojiPad onPick={addEmoji} ar={ar} />}
         <form className="chat-compose" onSubmit={send}>
           <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,application/zip,text/plain,text/csv,.doc,.docx,.xls,.xlsx" onChange={pickFile} />
           <button type="button" className="chat-tool" onClick={() => fileRef.current && fileRef.current.click()} disabled={upBusy} aria-label={L('إرفاق ملف', 'Attach')} title={L('إرفاق صورة أو ملف', 'Attach photo or file')}>{upBusy ? '…' : <Icon n="file" size={18} />}</button>
           <button type="button" className={'chat-tool' + (emoji ? ' on' : '')} onClick={() => setEmoji(v => !v)} aria-label={L('إيموجي', 'Emoji')} title={L('إيموجي', 'Emoji')}>🙂</button>
-          <input ref={inputRef} className="input" value={text} onChange={e => onType(e.target.value)} onBlur={stopTyping} placeholder={L('اكتب رسالة', 'Type a message')} maxLength={2000} aria-label={L('رسالة', 'Message')} />
+          <input ref={inputRef} className="input" value={text} disabled={chat.status === 'closed'} onChange={e => onType(e.target.value)} onBlur={stopTyping} placeholder={L('اكتب رسالة', 'Type a message')} maxLength={2000} aria-label={L('رسالة', 'Message')} />
           <button className="btn chat-send" disabled={!canSend} aria-label={L('إرسال', 'Send')} title={L('إرسال', 'Send')}><Icon n="send" size={18} /></button>
         </form>
       </div>

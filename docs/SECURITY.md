@@ -1,11 +1,12 @@
 # Security
 
 - **Passwords**: scrypt with per-user random salt; minimum 8 characters.
-- **Sessions**: HMAC-SHA256 signed token in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production), 12h lifetime. Disabled users are rejected on every request.
-- **Brute force**: 5 failed logins per IP+username locks that pair for 15 minutes; login and public form endpoints are rate limited.
+- **Sessions**: HMAC-SHA256 signed token in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production), 12h lifetime. Disabled users are rejected on every request. Tokens carry the account's `token_version`; logout, password change/reset, role change and disabling bump it, revoking every already-issued token immediately (admin and customer accounts alike). Logout therefore signs out all devices; a self-service password change re-issues the current session only.
+- **Brute force**: 5 failed logins per IP+username (or IP+phone for customers) locks that pair for 15 minutes, counted in the database (`rate_limits` table) so the lockout is shared across serverless instances. Security-sensitive public endpoints (login, register, orders, coupon validation, contact/repair forms, chat start/upload, reviews, newsletter, stock alerts, tracking) use the same DB-backed limiter; high-frequency chat typing/react/quote/suggest calls keep the in-process limiter.
 - **Authorization**: every API route declares the permission it needs; the UI only mirrors it.
 - **Data exposure**: public endpoints use explicit field whitelists (cost price, internal notes and the session secret are never returned); cashiers/technicians do not receive cost fields.
-- **Input**: parameterized queries everywhere, type/range validation, upload whitelist (png/jpeg/webp/gif, size limit, SVG rejected).
+- **Input**: parameterized queries everywhere, type/range validation, upload whitelist (png/jpeg/webp/gif, size limit, SVG rejected) **plus magic-byte sniffing**: stored bytes must prove the declared type (admin upload, chat upload and account photo; docx/xlsx/pptx must be real ZIP containers, legacy Office must be OLE, text must be NUL/control-free). Non-image/video uploads are served as `Content-Disposition: attachment`.
+- **POS**: a cashier's effective discount (invoice discount + below-list price overrides) is capped at `pos_cashier_max_discount_percent` of the list subtotal (default 10%, admin-adjustable via the settings API, 100 disables; managers/admins uncapped; invoicing a web order is exempt because its offer/coupon discount was validated at checkout). A cashier assigned to a branch always sells into that branch.
 - **Headers**: CSP (`script-src 'self'`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`.
 - **CSRF**: cookie is `SameSite=Strict` and state-changing routes require `application/json`.
 - **Audit**: sensitive actions are logged with user and IP; restoring a backup never rewinds the log.
@@ -53,16 +54,23 @@ Before real use: change/delete demo users, set a strong admin password, serve ov
 
 ## Known remaining limitations
 
-- Sessions are stateless HMAC tokens: logout/password change do not revoke
-  already-issued tokens before expiry (admin role/active are re-read per
-  request; customer tokens live 30 days). A `token_version` column is the
-  planned fix.
-- Rate limits and login lockouts are in-process memory: on serverless they
-  reset per cold start and are not shared across instances. A shared store
-  (DB/Upstash) is needed for hard limits.
-- Upload validation trusts the declared MIME type (mitigated by `nosniff`,
-  CSP and an image/video allowlist); magic-byte sniffing and chat-upload
-  quotas are still open.
-- Branch scoping is not enforced: `branch_id` is recorded but any cashier
-  can sell into any branch. POS price/discount overrides are logged but not
-  capped by role.
+- Tokens issued before `token_version` existed carry no version and read as
+  version 0 (the column default), so deploying revocation did not log anyone
+  out; they are revoked by the first bump or by expiry (12h admin / 30 days
+  customer). There is no customer self-service password-change endpoint yet;
+  when one is added it must bump `accounts.token_version` like logout does.
+- DB-backed rate limits are fixed aligned windows: a burst straddling a
+  window edge can reach 2x the limit. High-frequency chat/quote/suggest
+  limits are still per-instance memory (deliberate: a DB write per typing
+  event is not worth it). Login lockout is exact, not windowed.
+- Uploads are sniffed but not re-encoded: EXIF/metadata is not stripped and
+  a valid image with appended payload is stored as-is (served with its
+  sniffed type + `nosniff`, so it does not execute). Chat uploads still have
+  no per-chat/total storage quota or expiry.
+- Branch scoping is enforced only where money moves: an assigned cashier
+  sells into their own branch. Read scoping is not enforced - sales lists,
+  dashboard and reports still show all branches to roles that can open them,
+  and managers/admins/unassigned cashiers can sell into any branch.
+- The cashier discount cap has no settings UI field yet (API:
+  `GET/PUT /api/settings` `pos_cashier_max_discount_percent`); returns and
+  voids remain manager-gated rather than discount-capped.

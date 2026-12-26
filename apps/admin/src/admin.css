@@ -638,3 +638,9 @@ html[dir=ltr] .switch input:checked + .switch-ui::after{transform:translateX(22p
   h3{color:#000;break-after:avoid}
   a{color:#000;text-decoration:none}
 }
+
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* QA pass: closed mobile sidebar must leave the tab order */
+@media(max-width:900px){.side{visibility:hidden;transition:transform .2s,visibility 0s .2s}.side.open{visibility:visible;transition:transform .2s}}
+.bubble-more{border:0;background:none;cursor:pointer;color:inherit;opacity:.65;font-weight:900;padding:0 2px;line-height:1}

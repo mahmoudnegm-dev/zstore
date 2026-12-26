@@ -114,9 +114,13 @@ function parseIdList(v) {
 /* Normalise cart lines against server-side product rows. Client prices are never read.
  * A line may carry variant_id: the variant row (from `variants`, DB-loaded) must
  * belong to the product and be active, otherwise the line is flagged invalid and
- * priced 0 - callers must reject it, never fall back to the base price. */
+ * priced 0 - callers must reject it, never fall back to the base price.
+ * A price of 0 (or less) means "price set in shop" (السعر يُحدد من المحل): such
+ * a line is likewise invalid + unpriced, so quote/coupon/order paths reject it
+ * instead of ever charging 0 EGP for it. */
 function cartLines(items, products, variants) {
   const byId = productMap(products), byVariant = productMap(variants), lines = [];
+  const priced = line => (line.price > 0 ? line : { ...line, price: 0, invalid: true, unpriced: true });
   for (const it of Array.isArray(items) ? items : []) {
     const pid = Math.trunc(num(it && (it.product_id != null ? it.product_id : it.id)));
     const p = byId.get(pid); if (!p) continue;
@@ -128,15 +132,15 @@ function cartLines(items, products, variants) {
         lines.push({ product_id: pid, product: p, qty, price: 0, variant_id: vid, variant: null, invalid: true });
         continue;
       }
-      lines.push({
+      lines.push(priced({
         product_id: pid, product: p, qty,
         price: Math.max(num(v.price == null ? p.price : v.price), 0),
         variant_id: vid,
         variant: { id: vid, product_id: pid, color: v.color || null, storage: v.storage || null, sku: v.sku || null, stock: v.stock },
-      });
+      }));
       continue;
     }
-    lines.push({ product_id: pid, product: p, qty, price: Math.max(num(p.price), 0), variant_id: null, variant: null });
+    lines.push(priced({ product_id: pid, product: p, qty, price: Math.max(num(p.price), 0), variant_id: null, variant: null }));
   }
   return lines;
 }
@@ -378,6 +382,89 @@ function clampLimit(v, dflt, max) {
   if (!Number.isFinite(n)) return dflt;
   return Math.min(Math.max(n, 1), max);
 }
+
+/* ---------- Arabic-aware product search ----------
+ * Shoppers type brand names in Arabic (ايفون، سامسونج...) while product
+ * names/brands are stored in English, and Arabic spelling varies freely
+ * (آيفون/ايفون، شاشة/شاشه، على/علي). Both the public product search and the
+ * suggest endpoint share this: the query is normalised (hamza forms, ة/ه,
+ * ي/ى, diacritics, Arabic-Indic digits), split into tokens, and each token
+ * expands to its synonyms; tokens AND together, synonyms OR. The SQL side
+ * normalises the stored columns the same way so شاشه finds شاشة.
+ * Generic words (موبايل/هاتف/phone...) carry no signal next to a real term
+ * and are dropped; on their own they mean "phones" = everything outside the
+ * accessories/parts categories. A half-typed token (ايفو) still expands via
+ * prefix match against the synonym keys, which is what suggest needs. */
+function normalizeSearchText(v) {
+  return String(v == null ? '' : v)
+    .toLowerCase()
+    .replace(/[ً-ٰٟـ]/g, '') // diacritics + tatweel
+    .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[^a-z0-9؀-ۿ]+/g, ' ')
+    .trim().replace(/\s+/g, ' ');
+}
+/* Keys are stored already normalised (ة->ه etc.); values are extra LIKE terms
+ * (the typed token itself is always searched too). */
+const SEARCH_SYNONYMS = {
+  'ايفون': ['iphone', 'apple'], 'ابل': ['apple', 'iphone'],
+  'سامسونج': ['samsung'], 'جالاكسي': ['galaxy'], 'جالكسي': ['galaxy'],
+  'شاومي': ['xiaomi'], 'ريدمي': ['redmi', 'xiaomi'], 'بوكو': ['poco', 'xiaomi'],
+  'اوبو': ['oppo'], 'ريلمي': ['realme'], 'هواوي': ['huawei'], 'هونر': ['honor'],
+  'فيفو': ['vivo'], 'نوكيا': ['nokia'], 'انفينكس': ['infinix'], 'تكنو': ['tecno'],
+  'موتورولا': ['motorola'], 'ناثينج': ['nothing'], 'ايتل': ['itel'], 'ونبلس': ['oneplus'],
+  'جراب': ['case', 'cover'], 'كفر': ['جراب', 'case'], 'اكسسوار': ['accessories'],
+  'اكسسوارات': ['accessories', 'اكسسوار'], 'شاحن': ['charger'], 'سماعه': ['earbuds', 'headphones'],
+  'ساعه': ['watch'], 'برو': ['pro'], 'ماكس': ['max'], 'بلس': ['plus'],
+  'الترا': ['ultra'], 'نوت': ['note'], 'اير': ['air'], 'ميني': ['mini'], 'لايت': ['lite'],
+  'charger': ['شاحن'], 'case': ['جراب'], 'cover': ['جراب'], 'watch': ['ساعه'],
+};
+const SEARCH_PHRASES = [['اي فون', 'ايفون'], ['ون بلس', 'ونبلس'], ['وان بلس', 'ونبلس'], ['one plus', 'oneplus']];
+const SEARCH_GENERIC = new Set(['موبايل', 'موبايلات', 'هاتف', 'هواتف', 'جوال', 'تليفون', 'تلفون', 'محمول', 'جهاز', 'اجهزه', 'phone', 'phones', 'mobile', 'smartphone', 'smartphones', 'cellphone']);
+/* -> { groups: [[term, ...], ...], genericOnly } one group per meaningful token. */
+function searchTermGroups(query) {
+  let text = ' ' + normalizeSearchText(String(query == null ? '' : query).slice(0, 120)) + ' ';
+  for (const [phrase, joined] of SEARCH_PHRASES) text = text.split(' ' + phrase + ' ').join(' ' + joined + ' ');
+  const tokens = text.trim().split(' ').filter(Boolean).slice(0, 6);
+  const meaningful = tokens.filter(t => !SEARCH_GENERIC.has(t));
+  const groups = meaningful.map(token => {
+    const terms = new Set([token]);
+    for (const [key, syns] of Object.entries(SEARCH_SYNONYMS)) {
+      // exact token, or a half-typed prefix of the Arabic brand word (suggest)
+      if (key === token || (token.length >= 3 && key.startsWith(token))) syns.forEach(s => terms.add(s));
+    }
+    return [...terms];
+  });
+  return { groups, genericOnly: tokens.length > 0 && meaningful.length === 0 };
+}
+/* SQL mirror of normalizeSearchText for a stored column (no diacritic strip:
+ * catalogue text does not carry them; digits stay as stored). */
+const searchNormCol = col => {
+  let e = `LOWER(COALESCE(${col},''))`;
+  for (const [from, to] of [['أ', 'ا'], ['إ', 'ا'], ['آ', 'ا'], ['ة', 'ه'], ['ى', 'ي'], ['ؤ', 'و'], ['ئ', 'ي']])
+    e = `REPLACE(${e},'${from}','${to}')`;
+  return e;
+};
+/* Build a parameterised WHERE fragment for a product search.
+ * cols: { name, brand, category, slug } SQL column expressions (category/slug
+ * optional). Returns { sql, params } or null when the query has no terms. */
+function buildSearchClause(query, cols) {
+  const { groups, genericOnly } = searchTermGroups(query);
+  const columns = [cols.name, cols.brand, cols.category, cols.slug].filter(Boolean).map(searchNormCol);
+  if (genericOnly) {
+    if (!cols.slug) return { sql: '1=1', params: [] };
+    return { sql: `(COALESCE(${cols.slug},'') NOT IN ('accessories','parts'))`, params: [] };
+  }
+  if (!groups.length) return null;
+  const params = [], parts = groups.map(terms => {
+    const ors = [];
+    for (const term of terms) for (const col of columns) { ors.push(`${col} LIKE ? ESCAPE '\\\\'`); params.push('%' + likeEscape(term) + '%'); }
+    return '(' + ors.join(' OR ') + ')';
+  });
+  return { sql: '(' + parts.join(' AND ') + ')', params };
+}
 /* Sum quantities per key (duplicate cart/order lines for one product or
  * variant must be judged against stock as a single aggregated demand). */
 function aggregateQty(items, keyOf) {
@@ -440,6 +527,7 @@ function checkoutQuote(items, products, ctx = {}) {
     loyalty_enabled: loySettings.enabled,
     loyalty_error: loy.error,
     invalid_lines: lines.filter(l => l.invalid).length,
+    unpriced_lines: lines.filter(l => l.unpriced).length,
     discount, delivery_fee: totals.delivery_fee, total: round2(Math.max(totals.total - loy.discount, 0)),
   };
 }
@@ -753,7 +841,7 @@ function mount(deps) {
     res.json({ ok: !quote.coupon_error && !quote.loyalty_error && !quote.missing, ...quote });
   }));
 
-  pub.post('/coupons/validate', limit(60, 15 * 60e3), h(async (req, res) => {
+  pub.post('/coupons/validate', limit(60, 15 * 60e3, { db: true }), h(async (req, res) => {
     const b = req.body || {}, code = String(b.code || '').trim().toUpperCase();
     const { subtotal, missing } = await priceCart(b.items);
     if (!code) return res.json({ ok: false, code: null, discount: 0, subtotal, message: 'أدخل كود الخصم' });
@@ -778,7 +866,7 @@ function mount(deps) {
     const count = Number(agg.c || 0), average = round2(agg.a);
     res.json({ reviews, average, avg: average, count, total: count });
   }));
-  pub.post('/products/:id/reviews', limit(5, 3600e3), h(async (req, res) => {
+  pub.post('/products/:id/reviews', limit(5, 3600e3, { db: true }), h(async (req, res) => {
     const pid = id(req.params.id), b = req.body || {};
     if (!await db.get('SELECT 1 FROM products WHERE id=? AND active=1', pid)) throw new HttpError(404, 'المنتج غير موجود');
     const name = str(b.name, 80), rating = Math.trunc(n(b.rating)), body = str(b.body, 1000);
@@ -789,7 +877,7 @@ function mount(deps) {
     res.json({ ok: true, id: r.insertId, status: 'pending', message: 'شكراً! سيظهر تقييمك بعد المراجعة' });
   }));
 
-  pub.post('/newsletter', limit(10, 3600e3), h(async (req, res) => {
+  pub.post('/newsletter', limit(10, 3600e3, { db: true }), h(async (req, res) => {
     const b = req.body || {};
     if (!truthy(b.consent)) throw bad('يلزم الموافقة على الاشتراك في النشرة');
     const contact = str(b.contact, 160);
@@ -802,7 +890,7 @@ function mount(deps) {
     res.json({ ok: true });
   }));
 
-  pub.post('/stock-alerts', limit(10, 3600e3), h(async (req, res) => {
+  pub.post('/stock-alerts', limit(10, 3600e3, { db: true }), h(async (req, res) => {
     const b = req.body || {}, pid = Math.trunc(n(b.product_id != null ? b.product_id : b.id)), phone = normPhone(b.phone);
     if (pid <= 0) throw bad('المنتج مطلوب');
     if (!/^\d{8,15}$/.test(phone)) throw bad('رقم هاتف صحيح مطلوب');
@@ -828,12 +916,17 @@ function mount(deps) {
   pub.get('/search/suggest', limit(120, 60e3), h(async (req, res) => {
     const q = String(req.query.q || '').trim().slice(0, 60);
     if (q.length < 2) return res.json({ products: [], brands: [] });
-    const like = '%' + likeEsc(q.toLowerCase()) + '%';
-    const products = await db.all(`SELECT id,name,brand,category_id,price,old_price,image,stock FROM products
-      WHERE active=1 AND (LOWER(name) LIKE ? ESCAPE '\\\\' OR LOWER(COALESCE(brand,'')) LIKE ? ESCAPE '\\\\')
-      ORDER BY featured DESC, id DESC LIMIT 8`, like, like);
-    const brands = (await db.all(`SELECT DISTINCT brand FROM products WHERE active=1 AND brand IS NOT NULL AND brand<>''
-      AND LOWER(brand) LIKE ? ESCAPE '\\\\' ORDER BY brand LIMIT 8`, like)).map(r => r.brand);
+    // Same Arabic-aware expansion as the product search (ايفون -> iPhone/Apple),
+    // so suggestions and results can never disagree.
+    const clause = buildSearchClause(q, { name: 'p.name', brand: 'p.brand', category: 'c.name', slug: 'c.slug' });
+    if (!clause) return res.json({ products: [], brands: [] });
+    const products = await db.all(`SELECT p.id,p.name,p.brand,p.category_id,p.price,p.old_price,p.image,p.stock FROM products p
+      LEFT JOIN categories c ON c.id=p.category_id
+      WHERE p.active=1 AND ${clause.sql}
+      ORDER BY p.featured DESC, p.id DESC LIMIT 8`, ...clause.params);
+    const brandClause = buildSearchClause(q, { brand: 'brand' });
+    const brands = brandClause ? (await db.all(`SELECT DISTINCT brand FROM products WHERE active=1 AND brand IS NOT NULL AND brand<>''
+      AND ${brandClause.sql} ORDER BY brand LIMIT 8`, ...brandClause.params)).map(r => r.brand) : [];
     res.json({ products: products.map(p => ({ ...p, in_stock: p.stock > 0, stock: undefined })), brands });
   }));
 
@@ -1209,5 +1302,6 @@ module.exports = {
   loyaltySettings, loyaltyRedemption, loyaltyOrderOriginal, loyaltyOrderDelta, LOYALTY_DEFAULTS,
   ORDER_COMMITTED, orderBenefitsCounted, usageCountedEffective, loyaltyDesiredNet, loyaltyTransitionDelta,
   likeEscape, clampLimit, aggregateQty,
+  normalizeSearchText, searchTermGroups, buildSearchClause, SEARCH_SYNONYMS,
   ramOf, normRam, validRam, syncRamSpecs, productMatchesFilters, facetsFromProducts, splitList,
 };

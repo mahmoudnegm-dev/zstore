@@ -10,7 +10,7 @@ import { useSeo, breadcrumbs, productLd } from './seo.js';
 // --- perf: cache the boot payload and prefetch /home in parallel ---
 const BOOT_KEY = 'zs_boot_v1';
 const PREF = new Map();
-const apiP = (p) => { if (!PREF.has(p)) PREF.set(p, api(p)); return PREF.get(p); };
+const apiP = (p) => { if (!PREF.has(p)) { const pr = api(p); pr.catch(() => {}); PREF.set(p, pr); } return PREF.get(p); }; // catch-branch: an unconsumed prefetch must not log an unhandled rejection
 function readBoot() { try { const raw = localStorage.getItem(BOOT_KEY); return raw ? JSON.parse(raw) : null; } catch (_) { return null; } }
 function writeBoot(s, c) { try { localStorage.setItem(BOOT_KEY, JSON.stringify({ s, c, t: Date.now() })); } catch (_) {} }
 
@@ -26,18 +26,23 @@ function Logo({ light }) {
 }
 
 function useCart() {
-  const [items, setItems] = useState(() => { try { return JSON.parse(localStorage.getItem('zs_cart') || '[]'); } catch { return []; } });
+  const [items, setItems] = useState(() => { try { const v = JSON.parse(localStorage.getItem('zs_cart') || '[]'); return Array.isArray(v) ? v.filter(i => i && i.id != null && i.name && Number(i.price) > 0 && Number(i.qty) > 0) /* price<=0 = price-on-request, never cartable */.map(i => ({ ...i, price: Number(i.price), qty: Math.min(Math.trunc(Number(i.qty)) || 1, 20) })) : []; } catch { return []; } });
   useEffect(() => localStorage.setItem('zs_cart', JSON.stringify(items)), [items]);
   const key = i => `${i.id}|${i.variant_id || ''}|${i.color || ''}|${i.storage || ''}`;
   return {
     items,
     // variant (when the product has priced variants) carries its own id+price
     // through the cart; the server re-prices from the DB at checkout anyway.
-    add: (p, qty = 1, color, storage, image, variant) => setItems(cur => {
-      const it = { id: p.id, name: p.name, price: variant ? Number(variant.price) : p.price, image: image || p.image, qty, color, storage, variant_id: variant ? variant.id : null, variant_sku: variant ? (variant.sku || null) : null };
+    add: (p, qty = 1, color, storage, image, variant) => {
+      const unit = variant ? (variant.price == null ? Number(p.price) : Number(variant.price)) : Number(p.price);
+      if (!(unit > 0)) return false; // «السعر يُحدد من المحل» items cannot be ordered online
+      setItems(cur => {
+      const it = { id: p.id, name: p.name, price: unit, image: image || p.image, qty, color, storage, variant_id: variant ? variant.id : null, variant_sku: variant ? (variant.sku || null) : null };
       const ex = cur.find(c => key(c) === key(it));
       return ex ? cur.map(c => key(c) === key(it) ? { ...c, qty: Math.min(c.qty + qty, 20) } : c) : [...cur, it];
-    }),
+      });
+      return true;
+    },
     setQty: (it, qty) => setItems(cur => qty <= 0 ? cur.filter(c => key(c) !== key(it)) : cur.map(c => key(c) === key(it) ? { ...c, qty: Math.min(qty, 20) } : c)),
     clear: () => setItems([]),
     count: items.reduce((s, i) => s + i.qty, 0),
@@ -46,7 +51,7 @@ function useCart() {
 }
 
 // --- V2 client-side lists (localStorage only; no backend involved) ---
-const readList = k => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const readList = k => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v.filter(i => i && i.id != null && i.name) : []; } catch { return []; } };
 const snap = p => ({ id: p.id, name: p.name, price: p.price, old_price: p.old_price, image: p.image, in_stock: p.in_stock, brand: p.brand, category_name: p.category_name, condition: p.condition, warranty_months: p.warranty_months, real_photo: p.real_photo });
 function useLocalList(key, max) {
   const [items, setItems] = useState(() => readList(key));
@@ -175,6 +180,7 @@ function groupSeries(items, slug) {
 
 // Continuous marquee glide (left to right) that stops instantly on hover/touch and resumes on leave.
 function Carousel({ children, label, speed = 40 }) {
+  const { ar } = useLang();
   const ref = useRef(null);
   const paused = useRef(false);
   const resumeT = useRef(null);
@@ -224,13 +230,13 @@ function Carousel({ children, label, speed = 40 }) {
   return (
     <div className={'car' + (loop ? ' marquee' : '')} onPointerEnter={e => { if (e.pointerType === 'mouse') hold(); }} onPointerLeave={e => { if (e.pointerType === 'mouse') release(0); }}
       onTouchStart={hold} onTouchEnd={() => release(2500)} onTouchCancel={() => release(2500)} onFocus={e => { if (e.target.matches && e.target.matches(':focus-visible')) hold(); }} onBlur={() => release(0)}>
-      <button className="carr prev" onClick={() => by(-1)} aria-label="Previous"><Icon n="arrowl" /></button>
+      {loop && <button className="carr prev" onClick={() => by(-1)} aria-label={ar ? 'السابق' : 'Previous'}><Icon n="arrowl" /></button>}
       <div className="track" ref={ref} role="list" aria-label={label}>
         <div className="set" data-set="a">{kids}</div>
-        {loop && <div className="set" data-set="b" aria-hidden="true">{kids}</div>}
-        {loop && <div className="set" data-set="c" aria-hidden="true">{kids}</div>}
+        {loop && <div className="set" data-set="b" aria-hidden="true" ref={el => { if (el) el.inert = true; }}>{kids}</div>}
+        {loop && <div className="set" data-set="c" aria-hidden="true" ref={el => { if (el) el.inert = true; }}>{kids}</div>}
       </div>
-      <button className="carr next" onClick={() => by(1)} aria-label="Next"><Icon n="arrowr" /></button>
+      {loop && <button className="carr next" onClick={() => by(1)} aria-label={ar ? 'التالي' : 'Next'}><Icon n="arrowr" /></button>}
     </div>
   );
 }
@@ -276,7 +282,7 @@ function Shop() {
   }, []);
   const cartUI = {
     ...cart,
-    add: (p, qty, color, storage, image, variant) => { cart.add(p, qty, color, storage, image, variant); notify((ar ? 'تمت الإضافة للسلة · ' : 'Added to cart · ') + ((!ar && NAME_EN[p.name]) || p.name)); },
+    add: (p, qty, color, storage, image, variant) => { if (cart.add(p, qty, color, storage, image, variant) === false) { notify(t('price_on_request'), 'err'); return false; } notify((ar ? 'تمت الإضافة للسلة · ' : 'Added to cart · ') + ((!ar && NAME_EN[p.name]) || p.name)); return true; },
     setQty: (it, qty) => { cart.setQty(it, qty); if (qty <= 0) notify(ar ? 'تم حذف المنتج من السلة' : 'Removed from cart'); },
   };
   const { pathname } = useLocation();
@@ -303,6 +309,7 @@ function Shop() {
   const value = useMemo(() => ({
     settings: settings || {}, cats, cart: cartUI, notify, account, wishlist, compare, recent,
     money: n => fmtMoney(n, ar ? (settings?.currency || 'ج.م') : 'EGP'),
+    priceText: n => (Number(n) > 0 ? fmtMoney(n, ar ? (settings?.currency || 'ج.م') : 'EGP') : t('price_on_request')),
     tr: s => (!ar && s && STR_EN[s]) || s,
     pname: p => (!ar && NAME_EN[p.name]) || p.name,
     pcat: c => (!ar && CAT_EN[c.slug]) || c.name,
@@ -354,30 +361,44 @@ function Shop() {
  * a stale boot cache). Items may carry an internal link as "text::/path".
  * Seamless loop via a duplicated set; pauses on hover/focus/touch and stops
  * entirely under prefers-reduced-motion (then it scrolls manually). */
-const TICKER_FALLBACK = [
-  { text: 'أجهزة أصلية بضمان حقيقي', link: '/products' },
-  { text: 'صيانة على إيد متخصصين', link: '/repair' },
-  { text: 'فروعنا: كفر الزيات ومدينة نصر', link: '/contact' },
-  { text: 'الدفع كاش أو InstaPay أو فودافون كاش أو Visa', link: null },
-  { text: 'تحقق من ضمان جهازك برقم IMEI من الموقع', link: '/warranty' },
-  { text: 'تابع حالة صيانة جهازك أونلاين', link: '/repair' },
-];
-function tickerOf(settings) {
+const TICKER_FALLBACK = {
+  ar: [
+    { text: 'أجهزة أصلية بضمان حقيقي', link: '/products' },
+    { text: 'صيانة على إيد متخصصين', link: '/repair' },
+    { text: 'فروعنا: كفر الزيات ومدينة نصر', link: '/contact' },
+    { text: 'الدفع كاش أو InstaPay أو فودافون كاش أو Visa', link: null },
+    { text: 'تحقق من ضمان جهازك برقم IMEI من الموقع', link: '/warranty' },
+    { text: 'تابع حالة صيانة جهازك أونلاين', link: '/repair' },
+  ],
+  en: [
+    { text: 'Genuine devices with a real warranty', link: '/products' },
+    { text: 'Repair by specialists', link: '/repair' },
+    { text: 'Our branches: Kafr El-Zayat and Nasr City', link: '/contact' },
+    { text: 'Pay cash, InstaPay, Vodafone Cash or Visa', link: null },
+    { text: 'Check your warranty by IMEI on the site', link: '/warranty' },
+    { text: 'Track your repair status online', link: '/repair' },
+  ],
+};
+const tickerSpeed = v => Math.min(120, Math.max(5, Math.round(Number(v)) || 30));
+const tickerLink = l => (typeof l === 'string' && /^\/(?!\/)/.test(l.trim()) ? l.trim() : null);
+function tickerOf(settings, ar) {
   const s = settings || {};
-  if (s.ticker && Array.isArray(s.ticker.items) && s.ticker.items.length)
-    return { enabled: !!s.ticker.enabled, speed: Number(s.ticker.speed) || 30, items: s.ticker.items.filter(i => i && i.text) };
-  if (s.ticker && s.ticker.enabled === false && s.ticker_enabled === '0')
+  const clean = list => (Array.isArray(list) ? list : []).filter(i => i && String(i.text || '').trim()).slice(0, 20)
+    .map(i => ({ text: String(i.text).trim(), link: tickerLink(i.link) }));
+  // An explicitly disabled ticker stays disabled, whatever shape the
+  // settings payload (or a stale boot cache) arrives in.
+  if ((s.ticker && s.ticker.enabled === false) || s.ticker_enabled === '0' || s.ticker_enabled === 0 || s.ticker_enabled === false)
     return { enabled: false, speed: 30, items: [] };
+  if (s.ticker && Array.isArray(s.ticker.items) && s.ticker.items.length)
+    return { enabled: !!s.ticker.enabled, speed: tickerSpeed(s.ticker.speed), items: clean(s.ticker.items) };
   if (s.ticker_enabled === undefined && s.ticker_items === undefined)
-    return { enabled: true, speed: 30, items: TICKER_FALLBACK };
-  const enabled = !(s.ticker_enabled === '0' || s.ticker_enabled === 0 || s.ticker_enabled === false);
+    return { enabled: true, speed: 30, items: TICKER_FALLBACK[ar ? 'ar' : 'en'] };
   const items = String(s.ticker_items || '').split(/[\n|]+/).map(x => x.trim()).filter(Boolean).slice(0, 20).map(x => {
     const i = x.indexOf('::');
-    const link = i >= 0 ? x.slice(i + 2).trim() : null;
-    return { text: (i >= 0 ? x.slice(0, i) : x).trim(), link: link && /^\/(?!\/)/.test(link) ? link : null };
+    return { text: (i >= 0 ? x.slice(0, i) : x).trim(), link: i >= 0 ? tickerLink(x.slice(i + 2)) : null };
   }).filter(i => i.text);
-  const speed = Math.min(Math.max(Math.round(Number(s.ticker_speed)) || 30, 5), 120);
-  return { enabled: enabled && items.length > 0, speed, items };
+  if (!items.length) return { enabled: true, speed: tickerSpeed(s.ticker_speed), items: TICKER_FALLBACK[ar ? 'ar' : 'en'] };
+  return { enabled: true, speed: tickerSpeed(s.ticker_speed), items };
 }
 function OffersTicker() {
   const { settings } = useShop();
@@ -385,7 +406,7 @@ function OffersTicker() {
   const [held, setHeld] = useState(false);
   const holdT = useRef(null);
   useEffect(() => () => clearTimeout(holdT.current), []);
-  const { enabled, speed, items } = tickerOf(settings);
+  const { enabled, speed, items } = tickerOf(settings, ar);
   if (!enabled || !items.length) return null;
   const hold = () => { clearTimeout(holdT.current); setHeld(true); };
   const release = (delay = 0) => { clearTimeout(holdT.current); holdT.current = setTimeout(() => setHeld(false), delay); };
@@ -433,17 +454,18 @@ function StickyCartBar() {
 
 function LangToggle() {
   const { ar, setLang } = useLang();
-  return <button className="btn ghost sm lang-toggle" onClick={() => setLang(ar ? 'en' : 'ar')} aria-label="Switch language">{ar ? 'EN' : 'عربي'}</button>;
+  return <button className="btn ghost sm lang-toggle" onClick={() => setLang(ar ? 'en' : 'ar')} aria-label={ar ? 'التبديل إلى الإنجليزية' : 'Switch to Arabic'}>{ar ? 'EN' : 'عربي'}</button>;
 }
 
 function ThemeToggle() {
+  const { ar } = useLang();
   const [theme, setTheme] = useState(() => {
     try { const s = localStorage.getItem('zs_theme'); if (s === 'dark' || s === 'light') return s; } catch (e) {}
     return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
   });
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('zs_theme', theme); } catch (e) {} }, [theme]);
   const dark = theme === 'dark';
-  return <button className="btn ghost sm theme-toggle" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'الوضع الفاتح' : 'الوضع الليلي'} title={dark ? 'Light mode' : 'Dark mode'} aria-pressed={dark}>{dark ? '\u2600' : '\u263e'}</button>;
+  return <button className="btn ghost sm theme-toggle" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={ar ? (dark ? 'الوضع الفاتح' : 'الوضع الليلي') : (dark ? 'Light mode' : 'Dark mode')} title={ar ? (dark ? 'الوضع الفاتح' : 'الوضع الليلي') : (dark ? 'Light mode' : 'Dark mode')} aria-pressed={dark}>{dark ? '\u2600' : '\u263e'}</button>;
 }
 
 function useSeriesMenu(cats) {
@@ -457,7 +479,7 @@ function useSeriesMenu(cats) {
 }
 
 function Header() {
-  const { settings, cart, cats, pseries, wishlist, compare, money, pname } = useShop();
+  const { settings, cart, cats, pseries, wishlist, compare, money, priceText, pname } = useShop();
   const { t, ar } = useLang();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -500,7 +522,7 @@ function Header() {
   return (
     <header className="site">
       <div className="container">
-        <button className="btn ghost sm burger" onClick={() => setOpen(!open)} aria-label="Menu"><Icon n={open ? 'x' : 'menu'} /></button>
+        <button className="btn ghost sm burger" onClick={() => setOpen(!open)} aria-label={t('menu')} aria-expanded={open} aria-controls="mobile-nav"><Icon n={open ? 'x' : 'menu'} /></button>
         <Logo />
         <nav className="main">
           <NavLink to="/" end>{t('nav_home')}</NavLink>
@@ -538,7 +560,7 @@ function Header() {
               <button type="button" key={p.id} id={'sugg-' + k} role="option" aria-selected={sIdx === k} className={'sugg-item' + (sIdx === k ? ' on' : '')} onMouseEnter={() => setSIdx(k)} onClick={() => goSugg(suggItems[k])}>
                 {p.image ? <img src={p.image} alt="" loading="lazy" /> : <span className="sugg-ph"><Icon n="phone" size={18} /></span>}
                 <span className="sugg-name" dir="auto">{pname(p)}</span>
-                {p.price != null && <b className="sugg-price">{money(p.price)}</b>}
+                {p.price != null && <b className="sugg-price">{priceText(p.price)}</b>}
               </button>))}
           </>}
           {sugg && typeof sugg === 'object' && sugg.brands.length > 0 && <>
@@ -549,7 +571,7 @@ function Header() {
           {sugg && typeof sugg === 'object' && suggItems.length > 0 && <button type="submit" className="sugg-all">{t('see_all_results')} ←</button>}
         </div></div>}
       </form>}
-      <div className={'mnav' + (open ? ' open' : '')}>
+      <div id="mobile-nav" className={'mnav' + (open ? ' open' : '')} aria-hidden={!open}>
         <h3>{t('menu')}</h3>
         <NavLink to="/" end>{t('nav_home')}</NavLink>
         <details><summary>{t('nav_brands')} <Icon n="chevron" size={16} /></summary>
@@ -573,7 +595,7 @@ function Footer() {
   const { t } = useLang();
   const [pages, setPages] = useState([]);
   useEffect(() => { api('/pages').then(setPages).catch(() => {}); }, []);
-  const fb = settings.facebook, wa = waLink(settings, t('wa_hi'));
+  const fb = /^https?:\/\//i.test(settings.facebook || '') ? settings.facebook : null, wa = waLink(settings, t('wa_hi'));
   return (
     <footer className="site"><div className="container">
       <div className="brand"><Logo light /></div>
@@ -606,7 +628,8 @@ const avifOf = s => {
 };
 function Picture({ src, alt, eager, className, onClick }) {
   const a = avifOf(src);
-  return <img src={src} alt={alt || ''} className={className} onClick={onClick} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} />;
+  const img = <img src={src} alt={alt || ''} className={className} onClick={onClick} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} />;
+  return a ? <picture><source srcSet={a} type="image/avif" />{img}</picture> : img;
 }
 // Only the video that is actually on screen loads and plays: one heavy clip at a time, poster first.
 function LazyVideo({ src, poster, className, label }) {
@@ -660,8 +683,8 @@ function CompareTray() {
 
 function ProductCard({ p }) {
   const { t } = useLang();
-  const { money, pname } = useShop();
-  const off = p.old_price > p.price ? Math.round((1 - p.price / p.old_price) * 100) : 0;
+  const { money, priceText, pname } = useShop();
+  const off = p.price > 0 && p.old_price > p.price ? Math.round((1 - p.price / p.old_price) * 100) : 0;
   return (
     <article className="pcard">
       <div className="tags">{!p.in_stock && <span className="tag out">{t('out_of_stock')}</span>}{off > 0 && <span className="tag sale">-{off}%</span>}</div>
@@ -669,7 +692,7 @@ function ProductCard({ p }) {
         <div className={"img" + (p.real_photo ? " real" : "")}><Img src={p.image} alt={pname(p)} /></div>
         <div className="body">
           <h3 dir="auto">{pname(p)}</h3>
-          <div className="price">{off > 0 && <s>{money(p.old_price)}</s>}{money(p.price)}</div>
+          <div className="price">{off > 0 && <s>{money(p.old_price)}</s>}{priceText(p.price)}</div>
           <span className="btn sm">{t('order_now')}</span>
         </div>
       </Link>
@@ -680,15 +703,15 @@ function ProductCard({ p }) {
 
 function PanelItem({ p }) {
   const { t } = useLang();
-  const { money, pname } = useShop();
-  const off = p.old_price > p.price;
+  const { money, priceText, pname } = useShop();
+  const off = p.price > 0 && p.old_price > p.price;
   return (
     <article className="pitem">
       <Link to={`/product/${p.id}`} className="pitem-link">
         <div className={"box" + (p.real_photo ? " real" : "")}><Img src={p.image} alt={pname(p)} /></div>
         <h4 dir="auto">{pname(p)}</h4>
         {p.category_name && p.brand && <p>{p.brand} · {p.condition === 'new' ? t('new_warranty') : t('cond_used')}{p.warranty_months > 0 ? ` · ${t('warranty_m', { n: p.warranty_months })}` : ''}</p>}
-        <div className="pr">{off && <s>{money(p.old_price)}</s>}{money(p.price)}</div>
+        <div className="pr">{off && <s>{money(p.old_price)}</s>}{priceText(p.price)}</div>
         <span className="btn green sm">{p.in_stock ? t('shop_now') : t('out_of_stock')}</span>
       </Link>
       <CardActions p={p} dark />
@@ -738,7 +761,7 @@ function useFetch(path, deps = []) {
 
 function Hero({ products }) {
   const { t, ar } = useLang();
-  const { settings, money, pname } = useShop();
+  const { settings, money, priceText, pname } = useShop();
   const picks = (products || []).filter(p => p.image).slice(0, 3);
   const wa = waLink(settings, ar ? 'مرحباً، عايز أستفسر عن منتج' : 'Hello, I have a question about a product');
   const artRef = useRef(null);
@@ -773,7 +796,7 @@ function Hero({ products }) {
           {picks.map((p, k) => (
             <Link key={p.id} to={'/product/' + p.id} className={'hp hp' + k}>
               <img src={p.image} alt={pname(p)} loading="eager" />
-              <span className="hp-cap"><b dir="auto">{pname(p)}</b><span className="hp-price">{money(p.price)}</span></span>
+              <span className="hp-cap"><b dir="auto">{pname(p)}</b><span className="hp-price">{priceText(p.price)}</span></span>
             </Link>))}
         </div>
       </div>
@@ -844,7 +867,7 @@ function OfferCards({ offers }) {
           ? <LazyVideo src={b.video} poster={b.image || undefined} />
           : b.image ? <div className="fill" style={{ backgroundImage: `url(${b.image})` }} /> : null}
       </div>
-      <div className="b"><h3>{tr(b.title)}</h3><p>{tr(b.subtitle)}</p><Link className="btn sm" to={b.link || '/products?offers=1'}>{tr(b.button_text) || t('see_offer')}</Link></div>
+      <div className="b"><h3>{tr(b.title)}</h3><p>{tr(b.subtitle)}</p>{/^https?:\/\//i.test(b.link || '') ? <a className="btn sm" href={b.link} target="_blank" rel="noreferrer">{tr(b.button_text) || t('see_offer')}</a> : <Link className="btn sm" to={/^\/(?!\/)/.test(b.link || '') ? b.link : '/products?offers=1'}>{tr(b.button_text) || t('see_offer')}</Link>}</div>
     </div>))}</div>;
 }
 
@@ -1033,10 +1056,10 @@ function ContactForm() {
   if (sent) return <div className="contactbox" style={{ textAlign: 'center' }}><div style={{ color: 'var(--mint-dark)' }}><Icon n="check" size={44} /></div><b>{t('msg_sent')}</b><span className="muted">{t('msg_sent_sub')}</span></div>;
   return (
     <form className="contactbox" onSubmit={send}>
-      <div><label>{t('contact_name')}</label><input className="input" required maxLength={100} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
-      <div><label>{t('contact_email')}</label><input className="input" type="email" maxLength={120} dir="ltr" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
-      <div><label>{t('contact_msg')}</label><textarea className="input" rows={4} required maxLength={1500} value={f.body} onChange={e => setF({ ...f, body: e.target.value })} /></div>
-      {err && <div className="err">{err}</div>}
+      <div><label htmlFor="ct-name">{t('contact_name')}</label><input id="ct-name" className="input" required maxLength={100} autoComplete="name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
+      <div><label htmlFor="ct-email">{t('contact_email')}</label><input id="ct-email" className="input" type="email" maxLength={120} dir="ltr" autoComplete="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
+      <div><label htmlFor="ct-msg">{t('contact_msg')}</label><textarea id="ct-msg" className="input" rows={4} required maxLength={1500} value={f.body} onChange={e => setF({ ...f, body: e.target.value })} /></div>
+      {err && <div className="err" role="alert">{err}</div>}
       <button className="btn block" disabled={busy}>{busy ? '...' : t('send_msg')}</button>
     </form>
   );
@@ -1099,7 +1122,7 @@ function Home() {
       .then(x => { if (!off) setSections(Array.isArray(x) ? x : (x.sections || [])); })
       .catch(() => { if (!off) setSections([]); });
     api('/offers/active', { retries: 1, timeout: 8000 })
-      .then(x => { if (!off) setActiveOffers(x.offers || []); })
+      .then(x => { if (!off) setActiveOffers(Array.isArray(x) ? x : (x.offers || [])); })
       .catch(() => {});
     return () => { off = true; };
   }, []);
@@ -1110,7 +1133,7 @@ function Home() {
     const sec = (sections || []).find(x => x.key === key);
     return ar && sec && sec.title ? sec.title : fallback;
   };
-  const dealItems = deals && deals !== 'error' ? deals.items : [];
+  const dealItems = deals && deals !== 'error' && Array.isArray(deals.items) ? deals.items : [];
   const blocks = d && d !== 'error' ? {
     hero: <Hero products={d.newest} />,
     trust: <TrustStrip />,
@@ -1120,14 +1143,14 @@ function Home() {
         <div><h2 className="title start">{ar ? 'ليه Z.STORE' : 'Why Z.STORE'}</h2><p>{aboutPage ? aboutPage.content.split('\n')[0] : settings.tagline}</p><Link className="btn" to="/page/about">{t('about_more')}</Link></div>
         <ul className="why">{(ar ? ['فاتورة وضمان على كل جهاز', 'فحص ضمان برقم IMEI من الموقع', 'فريق صيانة داخل الفرع', 'أسعار واضحة بالجنيه المصري'] : ['An invoice and warranty with every device', 'Warranty check by IMEI on the site', 'An in-branch repair team', 'Clear prices in Egyptian pounds']).map(x => <li key={x}><span className="tick"><Icon n="check" size={16} /></span>{x}</li>)}</ul>
       </div></div></section>,
-    flash: (activeOffers.length > 0 || d.offers.length > 0) && <section className="sec alt" id="offers"><div className="container"><h2 className="title">{titleOf('flash', t('offers'))}</h2><FlashBar />{activeOffers.length > 0 ? <ActiveOffers offers={activeOffers} /> : <OfferCards offers={d.offers} />}</div></section>,
+    flash: (activeOffers.length > 0 || (d.offers || []).length > 0) && <section className="sec alt" id="offers"><div className="container"><h2 className="title">{titleOf('flash', t('offers'))}</h2><FlashBar />{activeOffers.length > 0 ? <ActiveOffers offers={activeOffers} /> : <OfferCards offers={d.offers} />}</div></section>,
     deals: dealItems.length > 0 && <section className="sec" id="deals"><div className="container"><h2 className="title">{titleOf('deals', t('deals'))}</h2>
       <Carousel label={t('deals')}>{dealItems.map(p => <ProductCard key={p.id} p={p} />)}</Carousel></div></section>,
     recent: <RecentlyViewed />,
-    newest: d.newest.length > 0 && <section className="sec" id="newest"><div className="container"><h2 className="title">{titleOf('newest', t('latest'))}</h2>
+    newest: (d.newest || []).length > 0 && <section className="sec" id="newest"><div className="container"><h2 className="title">{titleOf('newest', t('latest'))}</h2>
       <Carousel label={t('latest')}>{d.newest.map(p => <ProductCard key={p.id} p={p} />)}</Carousel></div></section>,
     featured: <section className="sec alt" id="products"><div className="container"><h2 className="title">{titleOf('featured', t('all_products'))}</h2>
-      {all && all !== 'error' ? <Carousel label={t('all_products')}>{all.items.slice(0, 30).map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="spinner" />}
+      {all && all !== 'error' && Array.isArray(all.items) ? <Carousel label={t('all_products')}>{all.items.slice(0, 30).map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="spinner" />}
       <div style={{ textAlign: 'center', marginTop: 28 }}><Link className="btn" to="/products">{t('view_all')}</Link></div>
     </div></section>,
     services: <ServicesStrip />,
@@ -1186,24 +1209,26 @@ function OffersPage() {
   useEffect(() => {
     let off = false;
     api('/offers/active', { retries: 1, timeout: 10000 })
-      .then(x => { if (!off) setActive(x.offers || []); })
+      .then(x => { if (!off) setActive(Array.isArray(x) ? x : (x.offers || [])); })
       .catch(() => { if (!off) setActive('error'); });
     return () => { off = true; };
   }, []);
-  const dealItems = deals && deals !== 'error' ? deals.items : [];
+  const dealItems = deals && deals !== 'error' && Array.isArray(deals.items) ? deals.items : [];
   const hasActive = Array.isArray(active) && active.length > 0;
-  const nothing = d && d !== 'error' && active !== null && !hasActive && d.offers.length === 0 && dealItems.length === 0 && deals !== null;
+  const nothing = d && d !== 'error' && active !== null && !hasActive && !(d.offers || []).length && dealItems.length === 0 && deals !== null; // deals fallback exhausted too
   return <Loader s={d} retry={retry} skel>{d && d !== 'error' && <>
     <div className="container page-head"><h1 className="title" style={{ marginTop: 20 }}>{t('offers')}</h1></div>
     <div className="container" style={{ paddingBottom: 30 }}>
-      {(hasActive || d.offers.length > 0 || dealItems.length > 0) && <FlashBar />}
+      {(hasActive || (d.offers || []).length > 0 || dealItems.length > 0) && <FlashBar />}
       {active === null && <div className="active-offers" aria-busy="true">{[0, 1, 2].map(i => <div key={i} className="skel skel-card" style={{ height: 190 }} />)}</div>}
       {active === 'error' && <p className="muted" role="status">{t('offers_load_error')}</p>}
       {hasActive && <><h2 className="title start">{t('offers_active')}</h2><ActiveOffers offers={active} /></>}
-      {d.offers.length > 0 && <div style={{ marginTop: hasActive ? 34 : 0 }}><OfferCards offers={d.offers} /></div>}
+      {(d.offers || []).length > 0 && <div style={{ marginTop: hasActive ? 34 : 0 }}><OfferCards offers={d.offers} /></div>}
       {nothing && <div className="card empty-state"><span className="empty-ic"><Icon n="tag" size={32} /></span><h2>{t('offers')}</h2><p className="muted">{t('offers_none')}</p><Link className="btn" to="/products">{t('browse')}</Link></div>}
     </div>
-    {dealItems.length > 0 && <div className="container sx"><h2 className="title">{t('deals')}</h2><Carousel label={t('deals')}>{dealItems.map(p => <ProductCard key={p.id} p={p} />)}</Carousel></div>}
+    {dealItems.length > 0 && <div className="container sx"><h2 className="title">{t('deals')}</h2>
+      {!hasActive && active !== null && <p className="muted" style={{ textAlign: 'center', marginTop: -8 }}>{t('offers_deals_note')}</p>}
+      <div className="grid">{dealItems.map(p => <ProductCard key={p.id} p={p} />)}</div></div>}
     {deals === null && <div className="container sx"><div className="spinner" /></div>}
   </>}</Loader>;
 }
@@ -1243,12 +1268,12 @@ function Category() {
   });
   const [d, retry] = useFetch('/products?limit=60&category=' + encodeURIComponent(slug));
   const loc = useLocation();
-  const series = useMemo(() => d && d !== 'error' ? groupSeries(d.items, slug) : [], [d, slug]);
+  const series = useMemo(() => d && d !== 'error' && Array.isArray(d.items) ? groupSeries(d.items, slug) : [], [d, slug]);
   const blocks = useMemo(() => {
     const big = series.filter(x => x.list.length >= 5);
     const used = new Set();
     big.forEach(x => x.list.forEach(p => used.add(p.id)));
-    const rest = (d && d !== 'error' ? d.items : []).filter(p => !used.has(p.id));
+    const rest = (d && d !== 'error' && Array.isArray(d.items) ? d.items : []).filter(p => !used.has(p.id));
     // one "more models" block only, so the page never shows the same section title twice
     const chunks = rest.length >= 5 ? [{ name: ar ? 'موديلات تانية' : 'More models', list: rest, key: 'more' }] : [];
     return [...big, ...chunks];
@@ -1262,7 +1287,7 @@ function Category() {
       <Loader s={d} retry={retry} skel>{d && d !== 'error' && <>
         <div className="container">
           <div className="series-head"><h2>{t('all_products')}</h2></div>
-          {d.items.length ? <Carousel label={t('all_products')}>{d.items.map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="card" style={{ padding: 40, textAlign: 'center' }}>{t('no_products_cat')}</div>}
+          {(d.items || []).length ? <Carousel label={t('all_products')}>{d.items.map(p => <ProductCard key={p.id} p={p} />)}</Carousel> : <div className="card" style={{ padding: 40, textAlign: 'center' }}>{t('no_products_cat')}</div>}
           {blocks.map(s => (
             <div key={s.key} id={s.key} className="series-block">
               <div className="series-head"><h2 dir="auto">{pseries(s.name)}</h2></div>
@@ -1288,6 +1313,7 @@ function Brands() {
     <div className="container sx">
       <div className="series-head"><h1 className="page-h1">{t('brands_title')}</h1></div>
       <p className="muted" style={{ marginBottom: 18 }}>{t('brands_sub')}</p>
+      {!phoneBrands.length && <div className="card empty-state"><span className="empty-ic"><Icon n="phone" size={32} /></span><h2>{t('brands_title')}</h2><p className="muted">{t('no_products_cat')}</p><Link className="btn" to="/products">{t('browse')}</Link></div>}
       <div className="brand-grid">
         {phoneBrands.map(c => (
           <Link key={c.id} to={`/c/${c.slug}`} className="brand-card">
@@ -1322,7 +1348,7 @@ function Products() {
     : [['All', '', ''], ['Under 10k', '', '10000'], ['10k – 25k', '10000', '25000'], ['25k – 50k', '25000', '50000'], ['Over 50k', '50000', '']];
   const qs = sp.toString();
   const [reloadN, setReloadN] = useState(0);
-  useEffect(() => { setData(null); api('/products?limit=24&' + qs).then(setData).catch(() => setData('error')); }, [qs, reloadN]);
+  useEffect(() => { let off = false; setData(null); api('/products?limit=24&' + qs).then(d => { if (!off) setData(d && Array.isArray(d.items) ? d : 'error'); }).catch(() => { if (!off) setData('error'); }); return () => { off = true; }; }, [qs, reloadN]);
   const offset = Number(get('offset') || 0);
   const facets = (data && data !== 'error' && data.facets) || { storages: [], colors: [], rams: [] };
   const facetOpts = (list, cur) => [...new Set([...(cur ? [cur] : []), ...list])];
@@ -1338,14 +1364,14 @@ function Products() {
       </div>
     <div className="shop-layout">
       <aside className="card filters">
-        <div><label>{t('f_search')}</label><input className="input" defaultValue={get('q')} key={get('q')} onKeyDown={e => e.key === 'Enter' && set('q', e.target.value)} placeholder={t('f_search_ph')} /></div>
-        <div><label>{t('f_cat')}</label><select className="input" value={get('category')} onChange={e => set('category', e.target.value)}><option value="">{t('all')}</option>{cats.map(c => <option key={c.id} value={c.slug}>{pcat(c)}</option>)}</select></div>
-        <div><label>{t('f_brand')}</label><select className="input" value={get('brand')} onChange={e => set('brand', e.target.value)}><option value="">{t('all')}</option>{((data && data !== 'error' && data.brands) || []).map(b => <option key={b}>{b}</option>)}</select></div>
-        <div><label>{t('f_cond')}</label><select className="input" value={get('condition')} onChange={e => set('condition', e.target.value)}><option value="">{t('all')}</option><option value="new">{t('cond_new')}</option><option value="used">{t('cond_used')}</option><option value="refurbished">{t('cond_refurbished')}</option></select></div>
-        {facetOpts(facets.storages, get('storage')).length > 0 && <div><label>{t('f_storage')}</label><select className="input" value={get('storage')} onChange={e => set('storage', e.target.value)}><option value="">{t('all')}</option>{facetOpts(facets.storages, get('storage')).map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
-        {facetOpts(facets.colors, get('color')).length > 0 && <div><label>{t('f_color')}</label><select className="input" value={get('color')} onChange={e => set('color', e.target.value)}><option value="">{t('all')}</option>{facetOpts(facets.colors, get('color')).map(v => <option key={v} value={v}>{pcolor(v)}</option>)}</select></div>}
-        {facetOpts(facets.rams, get('ram')).length > 0 && <div><label>{t('f_ram')}</label><select className="input" value={get('ram')} onChange={e => set('ram', e.target.value)}><option value="">{t('all')}</option>{facetOpts(facets.rams, get('ram')).map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
-        <div><label>{t('f_price')}</label><div style={{ display: 'flex', gap: 8 }}><input className="input" type="number" min="0" defaultValue={get('min')} key={'a' + get('min')} onBlur={e => set('min', e.target.value)} /><input className="input" type="number" min="0" defaultValue={get('max')} key={'b' + get('max')} onBlur={e => set('max', e.target.value)} /></div>
+        <div><label htmlFor="f-q">{t('f_search')}</label><input id="f-q" className="input" defaultValue={get('q')} key={get('q')} onKeyDown={e => e.key === 'Enter' && set('q', e.target.value)} placeholder={t('f_search_ph')} /></div>
+        <div><label htmlFor="f-cat">{t('f_cat')}</label><select id="f-cat" className="input" value={get('category')} onChange={e => set('category', e.target.value)}><option value="">{t('all')}</option>{cats.map(c => <option key={c.id} value={c.slug}>{pcat(c)}</option>)}</select></div>
+        <div><label htmlFor="f-brand">{t('f_brand')}</label><select id="f-brand" className="input" value={get('brand')} onChange={e => set('brand', e.target.value)}><option value="">{t('all')}</option>{[...new Set([...(get('brand') ? [get('brand')] : []), ...((data && data !== 'error' && data.brands) || [])])].map(b => <option key={b}>{b}</option>)}</select></div>
+        <div><label htmlFor="f-cond">{t('f_cond')}</label><select id="f-cond" className="input" value={get('condition')} onChange={e => set('condition', e.target.value)}><option value="">{t('all')}</option><option value="new">{t('cond_new')}</option><option value="used">{t('cond_used')}</option><option value="refurbished">{t('cond_refurbished')}</option></select></div>
+        {facetOpts(facets.storages, get('storage')).length > 0 && <div><label htmlFor="f-storage">{t('f_storage')}</label><select id="f-storage" className="input" value={get('storage')} onChange={e => set('storage', e.target.value)}><option value="">{t('all')}</option>{facetOpts(facets.storages, get('storage')).map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
+        {facetOpts(facets.colors, get('color')).length > 0 && <div><label htmlFor="f-color">{t('f_color')}</label><select id="f-color" className="input" value={get('color')} onChange={e => set('color', e.target.value)}><option value="">{t('all')}</option>{facetOpts(facets.colors, get('color')).map(v => <option key={v} value={v}>{pcolor(v)}</option>)}</select></div>}
+        {facetOpts(facets.rams, get('ram')).length > 0 && <div><label htmlFor="f-ram">{t('f_ram')}</label><select id="f-ram" className="input" value={get('ram')} onChange={e => set('ram', e.target.value)}><option value="">{t('all')}</option>{facetOpts(facets.rams, get('ram')).map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
+        <div><label>{t('f_price')}</label><div style={{ display: 'flex', gap: 8 }}><input className="input" type="number" min="0" aria-label={t('f_price') + ' min'} defaultValue={get('min')} key={'a' + get('min')} onBlur={e => set('min', e.target.value)} /><input className="input" type="number" min="0" aria-label={t('f_price') + ' max'} defaultValue={get('max')} key={'b' + get('max')} onBlur={e => set('max', e.target.value)} /></div>
           <div className="range-chips" role="group" aria-label={t('price_ranges')}>{ranges.map(([label, mn, mx]) => (
             <button type="button" key={label} className={'range-chip' + (get('min') === mn && get('max') === mx ? ' on' : '')} aria-pressed={get('min') === mn && get('max') === mx} onClick={() => setRange(mn, mx)}>{label}</button>))}</div></div>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={!!get('in_stock')} onChange={e => set('in_stock', e.target.checked ? '1' : '')} /> {t('f_in_stock')}</label>
@@ -1360,7 +1386,7 @@ function Products() {
               <button type="button" className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'} aria-label={t('view_grid')} title={t('view_grid')} onClick={() => pickView('grid')}><Icon n="grid" size={17} /></button>
               <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} aria-label={t('view_list')} title={t('view_list')} onClick={() => pickView('list')}><Icon n="list" size={17} /></button>
             </div>
-            <select className="input" style={{ width: 200 }} value={get('sort')} onChange={e => set('sort', e.target.value)}><option value="">{t('sort_featured')}</option><option value="newest">{t('sort_newest')}</option><option value="price_asc">{t('sort_price_asc')}</option><option value="price_desc">{t('sort_price_desc')}</option></select>
+            <select className="input" style={{ width: 200 }} aria-label={t('sort_featured')} value={get('sort')} onChange={e => set('sort', e.target.value)}><option value="">{t('sort_featured')}</option><option value="newest">{t('sort_newest')}</option><option value="price_asc">{t('sort_price_asc')}</option><option value="price_desc">{t('sort_price_desc')}</option></select>
           </div>
         </div>
         <Loader s={data} skel retry={() => setReloadN(n => n + 1)}>{data && data !== 'error' && (data.items.length ? <div className={'grid' + (view === 'list' ? ' list' : '')}>{data.items.map(p => <ProductCard key={p.id} p={p} />)}</div> : (
@@ -1379,7 +1405,7 @@ function Products() {
 
 function Product() {
   const { id } = useParams();
-  const { settings, cart, notify, money, pname, pcat, pcolor, pdesc, recent } = useShop();
+  const { settings, cart, notify, money, priceText, pname, pcat, pcolor, pdesc, recent } = useShop();
   const { t, ar } = useLang();
   const [p, setP] = useState(null);
   const [err, setErr] = useState('');
@@ -1439,10 +1465,11 @@ function Product() {
     return () => clearInterval(tm);
   }, [reel, colorKey]);
   useEffect(() => { setImg(0); }, [color]);
+  useEffect(() => { const st = variant ? Number(variant.stock) || 0 : (p ? p.stock : 0); if (st > 0) setQty(q => Math.min(q, st)); }, [variant, p]);
   const pTitle = p ? (ar ? p.name : (NAME_EN[p.name] || p.name)) : '';
   useSeo({
     path: '/product/' + id,
-    title: p ? `${pTitle} — ${money(p.price)} | Z.STORE` : (ar ? 'منتج | Z.STORE' : 'Product | Z.STORE'),
+    title: p ? `${pTitle}${Number(p.price) > 0 ? ' — ' + money(p.price) : ''} | Z.STORE` : (ar ? 'منتج | Z.STORE' : 'Product | Z.STORE'),
     description: p ? (ar ? p.description : (p.description_en || p.description)) : undefined,
     image: p ? p.image : undefined,
     type: 'product',
@@ -1456,15 +1483,16 @@ function Product() {
   if (!p) return <div className="spinner" />;
   if (!p.id) return <div className="container sx"><h2>{t('not_found')}</h2><Link className="btn" to="/products">{t('browse')}</Link></div>;
   const video = VIDEOS[p.name] ? `/videos/${VIDEOS[p.name]}.mp4` : null;
-  const imgs = [...new Set([cimgs[color] || p.image, p.image, ...(p.gallery || []), ...Object.values(cimgs)])].filter(Boolean);
+  const imgs = [...new Set([cimgs[color] || p.image, p.image, ...(Array.isArray(p.gallery) ? p.gallery : []), ...Object.values(cimgs)])].filter(Boolean);
   const cur = img === 0 ? (cimgs[color] || p.image) : imgs[img];
-  const effPrice = variant ? Number(variant.price) : p.price;
+  const effPrice = variant ? (variant.price == null ? Number(p.price) : Number(variant.price)) : Number(p.price);
   const effStock = variant ? Number(variant.stock) || 0 : p.stock;
-  const canBuy = p.in_stock && (!hasVariants || (!!variant && effStock > 0));
-  const off = p.old_price > effPrice ? Math.round((1 - effPrice / p.old_price) * 100) : 0;
+  const priced = effPrice > 0; // price<=0 = «السعر يُحدد من المحل», not orderable online
+  const canBuy = priced && p.in_stock && (!hasVariants || (!!variant && effStock > 0));
+  const off = priced && p.old_price > effPrice ? Math.round((1 - effPrice / p.old_price) * 100) : 0;
   const feats = p.features ? (ar ? p.features.ar : p.features.en) : null;
   const usage = p.usage ? (ar ? p.usage.ar : p.usage.en) : null;
-  const msg = `${t('wa_order_product')}: ${p.name}${color ? ' - ' + color : ''}${storage ? ' - ' + storage : ''} (${qty}) - ${money(effPrice * qty)}`;
+  const msg = `${t('wa_order_product')}: ${p.name}${color ? ' - ' + color : ''}${storage ? ' - ' + storage : ''} (${qty})${priced ? ' - ' + money(effPrice * qty) : ' - ' + t('price_on_request')}`;
   return (
     <>
       <div className="container pd">
@@ -1474,47 +1502,47 @@ function Product() {
           </div>
           <div className="thumbs">
             {video && <button className={'vthumb' + (img === 'v' ? ' on' : '')} onClick={() => setImg('v')} aria-label="video">▶</button>}
-            {imgs.map((s, k) => <Picture key={k} src={s} className={k === img ? 'on' : ''} onClick={() => setImg(k)} alt="" eager={k === 0} />)}
+            {imgs.map((s, k) => <button type="button" key={k} className={'thumb-btn' + (k === img ? ' on' : '')} onClick={() => setImg(k)} aria-label={(ar ? 'صورة ' : 'Photo ') + (k + 1)} aria-pressed={k === img}><Picture src={s} alt="" eager={k === 0} /></button>)}
           </div>
           {colorList.length > 1 && <button className="btn ghost sm reel" onClick={() => setReel(r => !r)}>{reel ? '⏸ ' + t('pause') : '▶ ' + t('play_colors')}</button>}
         </div>
         <div className="pdinfo">
           <span className="muted">{pcat({ slug: '', name: p.category_name })}{p.brand && p.brand !== p.category_name ? ' · ' + p.brand : ''}</span>
           <h1 style={{ margin: '6px 0 12px' }} dir="auto">{pname(p)}</h1>
-          <div className="price" style={{ fontSize: '1.8rem' }}>{money(effPrice)}{off > 0 && <><s>{money(p.old_price)}</s> <span className="tag sale">-{off}%</span></>}</div>
-          <p><span className={'badge ' + (canBuy ? 'ok' : 'bad')}>{canBuy ? (effStock <= 3 ? t('only_left', { n: effStock }) : t('in_stock')) : t('out_of_stock')}</span> {p.ram && <span className="badge">{t('f_ram')}: {p.ram}</span>} {p.warranty_months > 0 && <span className="badge ok">{t('warranty_m', { n: p.warranty_months })}</span>} <span className="badge">{p.condition === 'new' ? t('cond_new') : p.condition === 'used' ? t('cond_used') : t('cond_refurbished')}</span></p>
+          <div className="price" style={{ fontSize: '1.8rem' }}>{priceText(effPrice)}{off > 0 && <><s>{money(p.old_price)}</s> <span className="tag sale">-{off}%</span></>}</div>
+          <p><span className={'badge ' + (canBuy ? 'ok' : 'bad')}>{!priced ? t('price_on_request') : canBuy ? (effStock <= 3 ? t('only_left', { n: effStock }) : t('in_stock')) : t('out_of_stock')}</span> {p.ram && <span className="badge">{t('f_ram')}: {p.ram}</span>} {p.warranty_months > 0 && <span className="badge ok">{t('warranty_m', { n: p.warranty_months })}</span>} <span className="badge">{p.condition === 'new' ? t('cond_new') : p.condition === 'used' ? t('cond_used') : t('cond_refurbished')}</span></p>
           {(p.tags || []).length > 0 && <div className="tagrow">{p.tags.map(tg => <span key={tg} className="badge">{tg}</span>)}</div>}
           {pdesc(p) && <Desc text={pdesc(p)} />}
           {hasVariants && variantColors.length > 0
-            ? <><b>{t('color')}</b><div className="opt">{variantColors.map(c => <button key={c} className={c === color ? 'on' : ''} onClick={() => pickColor(c)} dir="auto">{pcolor(c)}</button>)}</div></>
-            : colorList.length > 0 && <><b>{t('color')}</b><div className="opt">{colorList.map(c => <button key={c} className={c === color ? 'on' : ''} onClick={() => setColor(c)} dir="auto">{pcolor(c)}</button>)}</div></>}
+            ? <><b>{t('color')}</b><div className="opt">{variantColors.map(c => <button key={c} className={c === color ? 'on' : ''} aria-pressed={c === color} onClick={() => pickColor(c)} dir="auto">{pcolor(c)}</button>)}</div></>
+            : colorList.length > 0 && <><b>{t('color')}</b><div className="opt">{colorList.map(c => <button key={c} className={c === color ? 'on' : ''} aria-pressed={c === color} onClick={() => setColor(c)} dir="auto">{pcolor(c)}</button>)}</div></>}
           {!hasVariants && colorList.length === 0 && (p.colors || []).length > 0 && <p className="muted" style={{ fontSize: '.9rem' }}>{t('colors_available')}: {(p.colors || []).map(c => pcolor(c)).join(' · ')}</p>}
           {hasVariants && variantStorages.length > 0
-            ? <><b>{t('storage')}</b><div className="opt">{variantStorages.map(c => { const v = variants.find(x => (x.storage || '') === c && (x.color || '') === color); return <button key={c} className={c === storage ? 'on' : ''} onClick={() => pickStorage(c)}>{c}{v && Number(v.price) !== Number(p.price) ? ' · ' + money(v.price) : ''}</button>; })}</div></>
-            : p.storages.length > 0 && <><b>{t('storage')}</b><div className="opt">{p.storages.map(c => <button key={c} className={c === storage ? 'on' : ''} onClick={() => setStorage(c)}>{c}</button>)}</div></>}
+            ? <><b>{t('storage')}</b><div className="opt">{variantStorages.map(c => { const v = variants.find(x => (x.storage || '') === c && (x.color || '') === color); return <button key={c} className={c === storage ? 'on' : ''} aria-pressed={c === storage} onClick={() => pickStorage(c)}>{c}{v && v.price != null && Number(v.price) !== Number(p.price) ? ' · ' + priceText(v.price) : ''}</button>; })}</div></>
+            : (p.storages || []).length > 0 && <><b>{t('storage')}</b><div className="opt">{p.storages.map(c => <button key={c} className={c === storage ? 'on' : ''} aria-pressed={c === storage} onClick={() => setStorage(c)}>{c}</button>)}</div></>}
           {hasVariants && !variant && <p className="err" role="alert">{t('variant_unavailable')}</p>}
           <div className="pactions">
-            <div className="qty"><button onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button onClick={() => setQty(Math.min(Math.max(effStock, 1), qty + 1))}>+</button></div>
-            <button className="btn" disabled={!canBuy} onClick={() => { cart.add(p, qty, color, storage, cimgs[color] || p.image, variant); }}>{t('add_to_cart')}</button>
-            <button className="btn ghost" disabled={!canBuy} onClick={() => { cart.add(p, qty, color, storage, cimgs[color] || p.image, variant); nav('/cart'); }}>{t('buy_now')}</button>
+            <div className="qty"><button type="button" aria-label={ar ? 'تقليل الكمية' : 'Decrease quantity'} onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span aria-live="polite">{qty}</span><button type="button" aria-label={ar ? 'زيادة الكمية' : 'Increase quantity'} onClick={() => setQty(Math.min(Math.max(effStock, 1), qty + 1))}>+</button></div>
+            <button className="btn" disabled={!canBuy} onClick={() => { cart.add(p, qty, color, storage, cimgs[color] || p.image, variant); }}>{priced ? t('add_to_cart') : t('price_on_request')}</button>
+            <button className="btn ghost" disabled={!canBuy} onClick={() => { if (cart.add(p, qty, color, storage, cimgs[color] || p.image, variant)) nav('/cart'); }}>{t('buy_now')}</button>
             {waLink(settings, msg) && <a className="btn ghost" href={waLink(settings, msg)} target="_blank" rel="noreferrer">{t('order_wa')}</a>}
           </div>
           <div className="pd-tools">
             <CardActions p={p} />
             <Link className="pd-trade" to="/trade-in"><Icon n="repeat" size={16} /> {ar ? 'عندك جهاز قديم؟ قيّمه واخصمه' : 'Have an old device? Trade it in'}</Link>
           </div>
-          {!canBuy && <StockAlert p={p} />}
-          <InstallmentCalc p={{ ...p, price: effPrice }} />
+          {priced && !canBuy && <StockAlert p={p} />}
+          {priced && <InstallmentCalc p={{ ...p, price: effPrice }} />}
         </div>
       </div>
-      {p.specs.length > 0 && <section className="container sx pdsection"><h2 className="title">{t('specs_title')}</h2>
+      {(p.specs || []).length > 0 && <section className="container sx pdsection"><h2 className="title">{t('specs_title')}</h2>
         <div className="card"><table className="specs"><tbody>{p.specs.map((s, k) => <tr key={k}><td>{ar ? (s.k_ar || s.k) : specKeyEn(s.k)}</td><td dir="auto">{ar ? s.v : specValEn(s.v)}</td></tr>)}</tbody></table></div></section>}
       {feats && feats.length > 0 && <section className="container sx pdsection"><h2 className="title">{t('features_title')}</h2>
         <div className="featgrid">{feats.map((f, k) => <div className="card feat" key={k}><span className="tick">✓</span><span>{f}</span></div>)}</div></section>}
       {usage && <section className="container sx pdsection"><h2 className="title">{t('usage_title')}</h2>
         <div className="card" style={{ padding: 24 }}><p className="prose" style={{ margin: 0 }}>{usage}</p></div></section>}
       <ReviewsSection productId={p.id} />
-      {p.related.length > 0 && <section className="container sx"><h2>{t('related')}</h2><div className="grid">{p.related.map(r => <ProductCard key={r.id} p={r} />)}</div></section>}
+      {(p.related || []).length > 0 && <section className="container sx"><h2>{t('related')}</h2><div className="grid">{p.related.map(r => <ProductCard key={r.id} p={r} />)}</div></section>}
     </>
   );
 }
@@ -1590,7 +1618,7 @@ function StockAlert({ p }) {
 }
 
 function Cart() {
-  const { settings, cart, money, pname, pcolor, account, notify } = useShop();
+  const { settings, cart, money, priceText, pname, pcolor, account, notify } = useShop();
   const { t, ar } = useLang();
   useSeo({ path: '/cart', title: ar ? 'السلة | Z.STORE' : 'Cart | Z.STORE', description: ar ? 'سلة مشترياتك في Z.STORE.' : 'Your Z.STORE cart.', noindex: true });
   const [f, setF] = useState({ name: '', phone: '', address: '', note: '', payment_method: '', delivery: 'home', branch: '' });
@@ -1609,13 +1637,16 @@ function Cart() {
   const loyaltyBalance = acct && account.loyalty ? Number(account.loyalty.balance) || 0 : 0;
   const redeemSettings = (account.loyalty && account.loyalty.redeem) || settings.loyalty || null;
   const redeemEnabled = !redeemSettings || redeemSettings.enabled !== false;
-  const redeemPoints = Math.max(Math.trunc(Number(redeem) || 0), 0);
+  const redeemPoints = Math.min(Math.max(Math.trunc(Number(redeem) || 0), 0), loyaltyBalance || Number.MAX_SAFE_INTEGER);
+  const couponSeq = useRef(0);
   const validateCoupon = useCallback(async code => {
+    const seq = ++couponSeq.current;
     const clean = String(code || '').trim();
     if (!clean) return null;
     setCBusy(true);
     try {
       const r = await api('/coupons/validate', { method: 'POST', body: { code: clean, phone: f.phone || undefined, items: cart.items.map(i => ({ id: i.id, qty: i.qty, variant_id: i.variant_id || undefined })) } });
+      if (couponSeq.current !== seq) return null; // a newer validation superseded this one
       if (r && r.ok) {
         const a = { code: r.code || clean, discount: Number(r.discount) || 0, subtotal: r.subtotal };
         setApplied(a); setCMsg({ kind: 'ok', text: r.message || t('coupon_applied') });
@@ -1624,10 +1655,11 @@ function Cart() {
       setApplied(null); setCMsg({ kind: 'err', text: (r && r.message) || t('coupon_invalid') });
       return null;
     } catch (x) {
+      if (couponSeq.current !== seq) return null;
       setApplied(null);
       setCMsg({ kind: 'err', text: (x.data && x.data.message) || (x.message && !/حدث خطأ/.test(x.message) ? x.message : t('coupon_invalid')) });
       return null;
-    } finally { setCBusy(false); }
+    } finally { if (couponSeq.current === seq) setCBusy(false); }
   }, [cart.items, t, f.phone]);
   // Cart changed under an applied code: revalidate so the shown discount stays true.
   const itemsSig = cart.items.map(i => i.id + ':' + (i.variant_id || '') + ':' + i.qty).join(',');
@@ -1645,6 +1677,7 @@ function Cart() {
   useEffect(() => {
     if (!cart.items.length) { setQuote(null); return; }
     let off = false;
+    setQuote(null); // never show a total priced for a previous cart/coupon
     setQuoteBusy(true);
     const tm = setTimeout(() => {
       api('/checkout/quote', { method: 'POST', body: { items: cart.items.map(i => ({ id: i.id, qty: i.qty, variant_id: i.variant_id || undefined })), ...(appliedCode ? { coupon_code: appliedCode } : {}), ...(redeemPoints > 0 ? { redeem_points: redeemPoints } : {}), phone: f.phone || undefined, delivery: f.delivery } })
@@ -1664,7 +1697,15 @@ function Cart() {
   const finalTotal = quote ? Number(quote.total) || 0
     : Math.max(cart.total - offerDiscount - couponDiscount, 0) + deliveryFee;
   const submit = async e => {
-    e.preventDefault(); setBusy(true); setErr('');
+    e.preventDefault(); if (busy) return;
+    if (cart.items.some(i => !(Number(i.price) > 0))) { setErr(t('unpriced_cart')); return; }
+    if (!f.name.trim()) { setErr(ar ? 'اكتب الاسم' : 'Enter your name'); document.getElementById('co-name')?.focus(); return; }
+    if (f.delivery === 'home' && !f.address.trim()) { setErr(ar ? 'اكتب عنوان التوصيل' : 'Enter the delivery address'); document.getElementById('co-address')?.focus(); return; }
+    if (f.delivery === 'pickup' && !f.branch) { setErr(ar ? 'اختر الفرع للاستلام' : 'Choose a pickup branch'); document.getElementById('co-branch')?.focus(); return; }
+    if (!f.payment_method) { setErr(t('payment_required')); document.getElementById('co-payment')?.focus(); return; }
+    if (f.phone.replace(/\D/g, '').length < 10) { setErr(ar ? 'اكتب رقم هاتف صحيح (10 أرقام على الأقل)' : 'Enter a valid phone number (at least 10 digits)'); return; }
+    if (f.delivery === 'pickup' && !(settings.branches || []).length) { setErr(ar ? 'الاستلام من الفرع غير متاح حالياً — اختر التوصيل' : 'Pickup is unavailable right now — choose home delivery'); return; }
+    setBusy(true); setErr('');
     try {
       // A typed-but-unapplied code is validated first; an invalid/expired code
       // stops here with a clear message instead of silently charging full price.
@@ -1710,9 +1751,9 @@ function Cart() {
         {cart.items.map(i => (
           <div className="row" key={`${i.id}|${i.variant_id || ''}|${i.color || ''}|${i.storage || ''}`}>
             <Img src={i.image} />
-            <div style={{ flex: 1 }}><Link to={`/product/${i.id}`}><b dir="auto">{pname(i)}</b></Link><div className="muted">{[i.color && pcolor(i.color), i.storage].filter(Boolean).join(' · ')}</div><div className="price">{money(i.price)}</div></div>
-            <div className="qty"><button onClick={() => cart.setQty(i, i.qty - 1)}>−</button><span>{i.qty}</span><button onClick={() => cart.setQty(i, i.qty + 1)}>+</button></div>
-            <button className="btn ghost sm" onClick={() => cart.setQty(i, 0)}><Icon n="x" size={14} /></button>
+            <div style={{ flex: 1 }}><Link to={`/product/${i.id}`}><b dir="auto">{pname(i)}</b></Link><div className="muted">{[i.color && pcolor(i.color), i.storage].filter(Boolean).join(' · ')}</div><div className="price">{priceText(i.price)}</div></div>
+            <div className="qty"><button type="button" aria-label={ar ? 'تقليل الكمية' : 'Decrease quantity'} onClick={() => cart.setQty(i, i.qty - 1)}>−</button><span aria-live="polite">{i.qty}</span><button type="button" aria-label={ar ? 'زيادة الكمية' : 'Increase quantity'} onClick={() => cart.setQty(i, i.qty + 1)}>+</button></div>
+            <button type="button" className="btn ghost sm" aria-label={(ar ? 'حذف ' : 'Remove ') + pname(i)} onClick={() => cart.setQty(i, 0)}><Icon n="x" size={14} /></button>
           </div>
         ))}
         <div className="coupon-box">
@@ -1750,11 +1791,11 @@ function Cart() {
         <div className="row"><b style={{ flex: 1 }}>{offerDiscount > 0 || applied || loyaltyDiscount > 0 ? t('final_total') : t('total')}</b><span className="price" style={{ fontSize: '1.4rem' }}>{money(finalTotal)}</span></div>
       </div>
       {acct === undefined ? <div className="card form" style={{ alignItems: 'center' }}><div className="spinner" /></div> : acct === null ? <AuthBox intro={ar ? 'سجّل الدخول أو أنشئ حساباً لإتمام الطلب. سلتك محفوظة.' : 'Sign in or create an account to place your order. Your cart is saved.'} /> :
-      <form className="card form" onSubmit={submit}>
+      <form className="card form" onSubmit={submit} noValidate>
         <h3 style={{ margin: 0 }}>{t('order_data')}</h3>
         {acct && <div className="muted" style={{ fontSize: '.85rem' }}>{ar ? 'مسجّل باسم ' : 'Signed in as '}<b dir="auto">{acct.name}</b> · <Link to="/account">{ar ? 'حسابي' : 'My account'}</Link></div>}
-        <div><label>{t('name')}</label><input className="input" required maxLength={100} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
-        <div><label>{t('phone')}</label><input className="input" required inputMode="tel" dir="ltr" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
+        <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required maxLength={100} autoComplete="name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
+        <div><label htmlFor="co-phone">{t('phone')}</label><input id="co-phone" className="input" required inputMode="tel" dir="ltr" autoComplete="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
         <div><label>{ar ? 'طريقة الاستلام' : 'Delivery'}</label>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <label style={{ flex: 1, display: 'flex', gap: 8, alignItems: 'center', padding: '10px 12px', border: '1px solid ' + (f.delivery === 'home' ? 'var(--gold-dark)' : 'var(--line)'), borderRadius: 12, cursor: 'pointer' }}>
@@ -1766,13 +1807,13 @@ function Cart() {
           </div>
         </div>
         {f.delivery === 'home'
-          ? <div><label>{t('address')}</label><input className="input" required maxLength={300} value={f.address} onChange={e => setF({ ...f, address: e.target.value })} placeholder={ar ? 'المدينة، الشارع، رقم المبنى' : 'City, street, building'} /></div>
-          : <div><label>{ar ? 'الفرع' : 'Branch'}</label><select className="input" required value={f.branch} onChange={e => setF({ ...f, branch: e.target.value })}><option value="">{ar ? 'اختر الفرع' : 'Choose a branch'}</option>{(settings.branches || []).map(b => <option key={b.id} value={b.name}>{b.name}{b.address ? ' — ' + b.address : ''}</option>)}</select></div>}
-        <div><label>{t('payment')}</label><select className="input" value={f.payment_method} onChange={e => setF({ ...f, payment_method: e.target.value })}><option value="">{t('choose')}</option>{(settings.payment_methods || []).map(m => <option key={m} value={m}>{ar ? m : (STR_EN[m] || m)}</option>)}</select></div>
-        <div><label>{t('notes')}</label><textarea className="input" rows={2} maxLength={500} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></div>
+          ? <div><label htmlFor="co-address">{t('address')}</label><input id="co-address" className="input" required maxLength={300} autoComplete="street-address" value={f.address} onChange={e => setF({ ...f, address: e.target.value })} placeholder={ar ? 'المدينة، الشارع، رقم المبنى' : 'City, street, building'} /></div>
+          : <div><label htmlFor="co-branch">{ar ? 'الفرع' : 'Branch'}</label><select id="co-branch" className="input" required value={f.branch} onChange={e => setF({ ...f, branch: e.target.value })}><option value="">{ar ? 'اختر الفرع' : 'Choose a branch'}</option>{(settings.branches || []).map(b => <option key={b.id} value={b.name}>{b.name}{b.address ? ' — ' + b.address : ''}</option>)}</select></div>}
+        <div><label htmlFor="co-payment">{t('payment')} *</label><select id="co-payment" className="input" required aria-required="true" value={f.payment_method} onChange={e => { setF({ ...f, payment_method: e.target.value }); if (e.target.value) setErr(''); }}><option value="">{t('choose')}</option>{(settings.payment_methods || []).map(m => <option key={m} value={m}>{ar ? m : (STR_EN[m] || m)}</option>)}</select>{!(settings.payment_methods || []).length && <p className="err" role="alert">{t('payment_required')}</p>}</div>
+        <div><label htmlFor="co-notes">{t('notes')}</label><textarea id="co-notes" className="input" rows={2} maxLength={500} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></div>
         {offerDiscount > 0 && <p className="coupon-ok"><Icon n="tag" size={14} /> {t('offer_discount')}{quote && quote.offer && quote.offer.title ? ' (' + quote.offer.title + ')' : ''}: <b dir="ltr">-{money(offerDiscount)}</b></p>}
         {applied && couponDiscount > 0 && <p className="coupon-ok"><Icon n="tag" size={14} /> {t('discount')} ({applied.code}): <b dir="ltr">-{money(couponDiscount)}</b> · {t('final_total')} {money(finalTotal)}</p>}
-        {err && <div className="err">{err}</div>}
+        {err && <div className="err" role="alert">{err}</div>}
         <button className="btn block" disabled={busy}>{busy ? '...' : t('confirm_order')}</button>
         <span className="muted" style={{ fontSize: '.8rem' }}>{t('cod_note')}</span>
       </form>}
@@ -1801,10 +1842,10 @@ function AuthBox({ intro }) {
     <form className="card form" onSubmit={submit}>
       <h3 style={{ margin: 0 }}>{reg ? (ar ? 'إنشاء حساب جديد' : 'Create an account') : (ar ? 'تسجيل الدخول' : 'Sign in')}</h3>
       {intro && <div className="muted" style={{ fontSize: '.85rem' }}>{intro}</div>}
-      {reg && <div><label>{ar ? 'الاسم' : 'Name'}</label><input className="input" required maxLength={100} autoComplete="name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>}
-      <div><label>{ar ? 'رقم الهاتف' : 'Phone number'}</label><input className="input" required inputMode="tel" dir="ltr" autoComplete="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
-      <div><label>{ar ? 'كلمة المرور' : 'Password'}{reg && <span className="muted"> {ar ? '(8 أحرف على الأقل)' : '(8+ characters)'}</span>}</label><input className="input" type="password" required minLength={reg ? 8 : 1} maxLength={100} dir="ltr" autoComplete={reg ? 'new-password' : 'current-password'} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} /></div>
-      {reg && <div><label>{ar ? 'العنوان (اختياري)' : 'Address (optional)'}</label><input className="input" maxLength={300} autoComplete="street-address" value={f.address} onChange={e => setF({ ...f, address: e.target.value })} placeholder={ar ? 'المدينة، الشارع، رقم المبنى' : 'City, street, building'} /></div>}
+      {reg && <div><label htmlFor="auth-name">{ar ? 'الاسم' : 'Name'}</label><input id="auth-name" className="input" required maxLength={100} autoComplete="name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>}
+      <div><label htmlFor="auth-phone">{ar ? 'رقم الهاتف' : 'Phone number'}</label><input id="auth-phone" className="input" required inputMode="tel" dir="ltr" autoComplete="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
+      <div><label htmlFor="auth-password">{ar ? 'كلمة المرور' : 'Password'}{reg && <span className="muted"> {ar ? '(8 أحرف على الأقل)' : '(8+ characters)'}</span>}</label><input id="auth-password" className="input" type="password" required minLength={reg ? 8 : 1} maxLength={100} dir="ltr" autoComplete={reg ? 'new-password' : 'current-password'} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} /></div>
+      {reg && <div><label htmlFor="auth-address">{ar ? 'العنوان (اختياري)' : 'Address (optional)'}</label><input id="auth-address" className="input" maxLength={300} autoComplete="street-address" value={f.address} onChange={e => setF({ ...f, address: e.target.value })} placeholder={ar ? 'المدينة، الشارع، رقم المبنى' : 'City, street, building'} /></div>}
       {err && <div className="err" role="alert">{err}</div>}
       <button className="btn block" disabled={busy}>{busy ? '...' : reg ? (ar ? 'إنشاء الحساب' : 'Create account') : (ar ? 'دخول' : 'Sign in')}</button>
       <button type="button" className="btn ghost block" onClick={() => { setMode(reg ? 'login' : 'register'); setErr(''); }}>{reg ? (ar ? 'عندي حساب بالفعل' : 'I already have an account') : (ar ? 'إنشاء حساب جديد' : 'Create a new account')}</button>
@@ -1917,8 +1958,8 @@ function Page() {
     description: cmsPage ? cmsPage.content : metaPage.content,
   });
   const [err, setErr] = useState('');
-  useEffect(() => { setP(null); setErr(''); api('/pages/' + slug).then(setP).catch(e => setErr(e.message)); }, [slug]);
-  if (err) return <div className="container sx"><h2>{err}</h2></div>;
+  useEffect(() => { setP(null); setErr(''); api('/pages/' + slug).then(setP).catch(e => { const fb = (ar ? PAGES_AR[slug] : PAGES_EN[slug]); if (fb) setP(fb); else setErr(e.message); }); }, [slug, ar]);
+  if (err) return <div className="container sx"><h2>{err}</h2><Link className="btn" to="/">{ar ? 'الرئيسية' : 'Home'}</Link></div>;
   const content = p && (ar ? PAGES_AR[slug] : PAGES_EN[slug]) || p;
   return <Loader s={p}>{p && <article className="container sx card" style={{ padding: 28 }}><h1 style={{ marginTop: 0 }}>{content.title}</h1><div className="prose">{content.content}</div></article>}</Loader>;
 }
@@ -1943,8 +1984,8 @@ function Repair() {
       <h1 className="page-h1">{t('repair_title')}</h1><p className="muted">{tr(settings.repair_info)}</p>
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))' }}>
         <form className="card form" onSubmit={track}><h3 style={{ margin: 0 }}>{t('track_title')}</h3>
-          <input className="input" placeholder={ar ? 'رقم الخدمة (SVC-000123) أو IMEI' : 'Service number (SVC-000123) or IMEI'} dir="ltr" value={tq.code} onChange={e => setTq({ ...tq, code: e.target.value })} required />
-          <input className="input" placeholder={t('phone_ph')} dir="ltr" value={tq.phone} onChange={e => setTq({ ...tq, phone: e.target.value })} required />
+          <input className="input" aria-label={ar ? 'رقم الخدمة أو IMEI' : 'Service number or IMEI'} placeholder={ar ? 'رقم الخدمة (SVC-000123) أو IMEI' : 'Service number (SVC-000123) or IMEI'} dir="ltr" value={tq.code} onChange={e => setTq({ ...tq, code: e.target.value })} required />
+          <input className="input" aria-label={t('phone_ph')} placeholder={t('phone_ph')} dir="ltr" inputMode="tel" value={tq.phone} onChange={e => setTq({ ...tq, phone: e.target.value })} required />
           <button className="btn">{t('track')}</button>
           {res && <div className="card" style={{ padding: 14 }}><b>{res.device}</b><br /><span className={'badge ' + (res.status === 'ready' || res.status === 'delivered' ? 'ok' : 'warn')}>{t('rs_' + res.status)}</span><div className="muted" style={{ marginTop: 6 }}>{t('last_update')}: {res.updated_at}</div>{res.price > 0 && <div>{t('cost')}: {fmtMoney(res.price)} · {t('paid')}: {fmtMoney(res.paid)}</div>}</div>}
         </form>
@@ -1978,7 +2019,7 @@ function Warranty() {
   return (
     <div className="container sx" style={{ maxWidth: 640 }}>
       <h1 className="page-h1">{t('warranty_title')}</h1><p className="prose muted">{tr(settings.warranty_policy)}</p>
-      <form className="card form" onSubmit={check}><input className="input" dir="ltr" inputMode="numeric" maxLength={17} placeholder={t('imei_ph')} value={imei} onChange={e => setImei(e.target.value.replace(/\D/g, '').slice(0, 17))} required /><button className="btn">{t('check')}</button>
+      <form className="card form" onSubmit={check}><input className="input" dir="ltr" inputMode="numeric" maxLength={17} aria-label={t('imei_ph')} placeholder={t('imei_ph')} value={imei} onChange={e => setImei(e.target.value.replace(/\D/g, '').slice(0, 17))} required /><button className="btn">{t('check')}</button>
         {err && <div className="err">{err}</div>}
         {r && <div className="card wres" style={{ padding: 14 }}>
           <b dir="auto">{r.name}</b>
@@ -2029,7 +2070,7 @@ function WishlistPage() {
 
 function ComparePage() {
   const { t, ar } = useLang();
-  const { compare, cart, money, pname, pcolor } = useShop();
+  const { compare, cart, money, priceText, pname, pcolor } = useShop();
   const items = useFresh(compare.items);
   useSeo({ path: '/compare', title: ar ? 'مقارنة الأجهزة | Z.STORE' : 'Compare devices | Z.STORE', description: ar ? 'قارن السعر والمواصفات بين الأجهزة في Z.STORE.' : 'Compare prices and specs side by side at Z.STORE.', noindex: true });
   if (compare.count < 2) return (
@@ -2043,7 +2084,7 @@ function ComparePage() {
   items.forEach(p => (p.specs || []).forEach(sp => { const k = ar ? (sp.k_ar || sp.k) : specKeyEn(sp.k); if (!specKeys.includes(k)) specKeys.push(k); }));
   const specVal = (p, k) => { const sp = (p.specs || []).find(x => (ar ? (x.k_ar || x.k) : specKeyEn(x.k)) === k); return sp ? (ar ? sp.v : specValEn(sp.v)) : '—'; };
   const rows = [
-    [ar ? 'السعر' : 'Price', p => <span className="price">{money(p.price)}{p.old_price > p.price && <s>{money(p.old_price)}</s>}</span>],
+    [ar ? 'السعر' : 'Price', p => <span className="price">{priceText(p.price)}{p.price > 0 && p.old_price > p.price && <s>{money(p.old_price)}</s>}</span>],
     [ar ? 'التوفر' : 'Availability', p => <span className={'badge ' + (p.in_stock ? 'ok' : 'bad')}>{p.in_stock ? t('in_stock') : t('out_of_stock')}</span>],
     [ar ? 'البراند' : 'Brand', p => p.brand || p.category_name || '—'],
     [ar ? 'الحالة' : 'Condition', p => p.condition === 'new' ? t('cond_new') : p.condition === 'used' ? t('cond_used') : t('cond_refurbished')],
@@ -2069,7 +2110,7 @@ function ComparePage() {
           <tbody>
             {rows.map(([label, fn]) => <tr key={label}><td className="ct-label">{label}</td>{items.map(p => <td key={p.id} dir="auto">{fn(p)}</td>)}</tr>)}
             <tr><td className="ct-label" />{items.map(p => (
-              <td key={p.id}><button type="button" className="btn sm" disabled={!p.in_stock} onClick={() => cart.add(p, 1, (p.colors || [])[0], (p.storages || [])[0], p.image)}>{p.in_stock ? t('add_to_cart') : t('out_of_stock')}</button></td>))}</tr>
+              <td key={p.id}><button type="button" className="btn sm" disabled={!p.in_stock || !(Number(p.price) > 0)} onClick={() => cart.add(p, 1, (p.colors || [])[0], (p.storages || [])[0], p.image)}>{!(Number(p.price) > 0) ? t('price_on_request') : p.in_stock ? t('add_to_cart') : t('out_of_stock')}</button></td>))}</tr>
           </tbody>
         </table>
       </div>

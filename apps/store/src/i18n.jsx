@@ -5,7 +5,7 @@ const LangCtx = createContext(null);
 export const useLang = () => useContext(LangCtx);
 
 export function LangProvider({ children }) {
-  const [lang, setLang] = useState(() => { try { const q = new URLSearchParams(location.search).get('lang'); return (q === 'en' || q === 'ar') ? q : (localStorage.getItem('zs_lang') || 'ar'); } catch { return 'ar'; } });
+  const [lang, setLang] = useState(() => { try { const q = new URLSearchParams(location.search).get('lang'); const saved = localStorage.getItem('zs_lang'); return (q === 'en' || q === 'ar') ? q : (saved === 'en' ? 'en' : 'ar'); } catch { return 'ar'; } });
   useEffect(() => {
     try { localStorage.setItem('zs_lang', lang); } catch {}
     document.documentElement.lang = lang;
@@ -108,6 +108,9 @@ export const DICT = {
     variant_unavailable: 'الاختيار ده غير متاح حالياً، جرّب لون أو سعة تانية',
     f_storage: 'السعة', f_color: 'اللون', f_ram: 'الرام',
     no_results_sub: 'جرّب تخفف الفلاتر أو تدور بكلمة تانية.', quote_loading: 'بنحسب العروض المتاحة...',
+    price_on_request: 'السعر يُحدد من المحل', payment_required: 'اختر طريقة الدفع الأول عشان نكمّل الطلب',
+    unpriced_cart: 'فيه منتج سعره يُحدد من المحل في السلة — شيله وتواصل معنا لمعرفة سعره',
+    offers_deals_note: 'مفيش عروض خاصة شغالة دلوقتي، لكن دي أقوى التخفيضات على المنتجات:',
   },
   en: {
     search: 'Search', nav_home: 'Home', nav_offers: 'Offers', nav_repair: 'Repair', nav_warranty: 'Warranty', nav_contact: 'Contact',
@@ -196,6 +199,9 @@ export const DICT = {
     variant_unavailable: 'That combination is unavailable right now, try another colour or storage',
     f_storage: 'Storage', f_color: 'Colour', f_ram: 'RAM',
     no_results_sub: 'Try fewer filters or a different search word.', quote_loading: 'Checking available offers...',
+    price_on_request: 'Price on request', payment_required: 'Please choose a payment method to complete your order',
+    unpriced_cart: 'An item in your cart is priced in shop only — remove it and contact us for its price',
+    offers_deals_note: 'No special offers are running right now, but here are the biggest product discounts:',
   },
 };
 

@@ -6,8 +6,9 @@ import { useToast, Modal } from './ui.jsx';
 const two = n => String(n).padStart(2, '0');
 const clock = s => { const d = s ? new Date(String(s).replace(' ', 'T')) : new Date(); if (isNaN(d)) return ''; let h = d.getHours(); const m = two(d.getMinutes()); const p = h < 12 ? 'ص' : 'م'; h = h % 12 || 12; return `${h}:${m} ${p}`; };
 const dayKey = s => String(s || '').slice(0, 10);
+const localDay = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const dayLabel = s => { const d = new Date(String(s).replace(' ', 'T')); if (isNaN(d)) return ''; const t = new Date(); const y = new Date(Date.now() - 864e5);
-  if (dayKey(s) === dayKey(t.toISOString())) return 'اليوم'; if (dayKey(s) === dayKey(y.toISOString())) return 'أمس';
+  if (localDay(d) === localDay(t)) return 'اليوم'; if (localDay(d) === localDay(y)) return 'أمس';
   try { return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' }); } catch (_) { return dayKey(s); } };
 const size = n => (n > 1048576 ? (n / 1048576).toFixed(1) + ' م.ب' : Math.max(1, Math.round(n / 1024)) + ' ك.ب');
 const preview = m => (m.kind === 'image' ? '📷 صورة' : m.kind === 'file' ? '📎 ملف' : String(m.body || ''));
@@ -56,6 +57,7 @@ function Ticks({ m }) {
 export function Chats() {
   const toast = useToast();
   const [list, setList] = useState(null);
+  const [listErr, setListErr] = useState('');
   const [q, setQ] = useState('');
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -80,12 +82,14 @@ export function Chats() {
   const fileRef = useRef(null);
 
   const loadList = useCallback(async () => {
-    try { setList(await api(`/chats?q=${encodeURIComponent(q)}${onlyUnread ? '&unread=1' : ''}`)); } catch (e) { /* keep the last list */ }
+    try { const d = await api(`/chats?q=${encodeURIComponent(q)}${onlyUnread ? '&unread=1' : ''}`); setList(Array.isArray(d) ? d : []); setListErr(''); } catch (e) { setListErr(e.message); }
   }, [q, onlyUnread]);
 
+  const openRef = useRef(null);
   const loadChat = useCallback(async (cid, after) => {
     try {
       const d = await api(`/chats/${cid}${after ? '?after=' + after : ''}`);
+      if (openRef.current !== cid) return; // switched chats while loading
       setChat(d.chat);
       setMsgs(cur => {
         if (!after) return d.messages;
@@ -94,6 +98,7 @@ export function Chats() {
         const next = cur.map(m => { const upd = d.messages.find(x => String(x.id) === String(m.id)); return upd ? { ...m, ...upd } : m; });
         return add.length ? [...next.filter(m => !String(m.id).startsWith('tmp')), ...add] : next;
       });
+      d.messages = Array.isArray(d.messages) ? d.messages : [];
       if (d.messages.length) {
         lastId.current = Math.max(lastId.current, ...d.messages.map(m => m.id));
         setTimeout(() => { const el = boxRef.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, 40);
@@ -113,8 +118,8 @@ export function Chats() {
     } catch (e) { toast(e.message, true); }
   }, [toast]);
 
-  useEffect(() => { loadList(); }, [loadList]);
-  useEffect(() => { if (openId) { lastId.current = 0; setMsgs([]); setSel(null); stick.current = true; loadChat(openId, 0); } }, [openId, loadChat]);
+  useEffect(() => { const t = setTimeout(loadList, q ? 300 : 0); return () => clearTimeout(t); }, [loadList]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { openRef.current = openId; if (openId) { lastId.current = 0; setMsgs([]); setSel(null); stick.current = true; loadChat(openId, 0); } }, [openId, loadChat]);
 
   // polling: one request per 3s while the tab is visible; paused when hidden
   useEffect(() => {
@@ -222,7 +227,7 @@ export function Chats() {
   const addEmoji = em => {
     const el = inputRef.current;
     const at = el && typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
-    setText(text.slice(0, at) + em + text.slice(at));
+    setText((text.slice(0, at) + em + text.slice(at)).slice(0, 2000));
     setTimeout(() => { if (el) { el.focus(); el.selectionStart = el.selectionEnd = at + em.length; } }, 0);
   };
 
@@ -236,9 +241,10 @@ export function Chats() {
     <div className="chatx">
       <aside className="chatx-list card">
         <div className="chatx-search">
-          <input className="input" placeholder="بحث بالاسم أو الهاتف" value={q} onChange={e => setQ(e.target.value)} />
+          <input className="input" aria-label="بحث المحادثات" placeholder="بحث بالاسم أو الهاتف" value={q} onChange={e => setQ(e.target.value)} />
           <button className={'btn sm ' + (onlyUnread ? '' : 'ghost')} onClick={() => setOnlyUnread(v => !v)} title="غير المقروءة">غير مقروءة{unread ? ` (${unread})` : ''}</button>
         </div>
+        {listErr && <div className="err" role="alert" style={{ margin: 12 }}>{listErr} <button className="btn ghost sm" onClick={loadList}>إعادة المحاولة</button></div>}
         {!list ? <div className="spinner" /> : list.length === 0 ? <p className="muted" style={{ padding: 16 }}>لا توجد محادثات بعد. أول رسالة من الموقع هتظهر هنا.</p> : (
           <div className="chatx-items">
             {list.map(c => (
@@ -290,7 +296,7 @@ export function Chats() {
                           {m.kind === 'file' && m.attach_url && <a className="chat-file" href={m.attach_url} target="_blank" rel="noreferrer" download><Icon n="file" size={16} /><span><b>{m.attach_name || 'ملف'}</b><i>اضغط للتحميل</i></span></a>}
                           {!!m.body && <div className="txt">{m.body}</div>}
                         </>}
-                        <div className="meta"><span className="t">{clock(m.created_at)}</span>{mine && <Ticks m={m} />}</div>
+                        <div className="meta"><span className="t">{clock(m.created_at)}</span>{mine && <Ticks m={m} />}{!del2 && !m.pending && <button type="button" className="bubble-more" aria-label="خيارات الرسالة" aria-expanded={String(sel) === String(m.id)} onClick={e => { e.stopPropagation(); setSel(String(sel) === String(m.id) ? null : m.id); }}>⋯</button>}</div>
                         {!del2 && <Reactions r={m.reactions} mine="admin" onPick={e => react(m, e)} />}
                         {String(sel) === String(m.id) && <div className="bubble-actions" onClick={e => e.stopPropagation()}>
                           <div className="react-row">{QUICK_REACTIONS.map(e => <button type="button" key={e} className={'react-pick' + (((m.reactions || {}).admin) === e ? ' on' : '')} onClick={() => react(m, e)}>{e}</button>)}</div>
@@ -316,14 +322,14 @@ export function Chats() {
               <div className="chat-att">
                 {att.kind === 'image' ? <img src={att.url} alt="" /> : <span className="ico"><Icon n="file" size={18} /></span>}
                 <div className="info"><b>{att.name}</b><i>{size(att.size || 0)}</i></div>
-                <button className="btn ghost sm" onClick={() => setAtt(null)}><Icon n="x" size={13} /></button>
+                <button className="btn ghost sm" aria-label="إزالة المرفق" onClick={() => setAtt(null)}><Icon n="x" size={13} /></button>
               </div>
             )}
             {emoji && <div className="emoji-pad"><div className="emoji-grid">{EMOJI.map(e => <button type="button" key={e} onClick={() => addEmoji(e)}>{e}</button>)}</div></div>}
             <form className="chatx-compose" onSubmit={send}>
               <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,application/zip,text/plain,text/csv,.doc,.docx,.xls,.xlsx" onChange={pickFile} />
-              <button type="button" className="chat-tool" onClick={() => fileRef.current && fileRef.current.click()} disabled={upBusy} title="إرفاق صورة أو ملف">{upBusy ? '…' : <Icon n="file" size={18} />}</button>
-              <button type="button" className={'chat-tool' + (emoji ? ' on' : '')} onClick={() => setEmoji(v => !v)} title="إيموجي">🙂</button>
+              <button type="button" className="chat-tool" onClick={() => fileRef.current && fileRef.current.click()} disabled={upBusy} title="إرفاق صورة أو ملف" aria-label="إرفاق صورة أو ملف">{upBusy ? '…' : <Icon n="file" size={18} />}</button>
+              <button type="button" className={'chat-tool' + (emoji ? ' on' : '')} onClick={() => setEmoji(v => !v)} title="إيموجي" aria-label="إيموجي" aria-expanded={emoji}>🙂</button>
               <input ref={inputRef} className="input" value={text} onChange={e => onType(e.target.value)} onBlur={stopTyping} placeholder="اكتب ردك..." maxLength={2000} aria-label="رسالة" />
               <button className="btn chatx-send" disabled={!canSend} aria-label="إرسال" title="إرسال"><Icon n="send" size={18} /></button>
             </form>

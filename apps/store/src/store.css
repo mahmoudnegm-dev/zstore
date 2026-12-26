@@ -1030,3 +1030,11 @@ footer.site .nl-ok{color:var(--mint)}
   body:has(.sticky-cart) .compare-tray{bottom:88px}
 }
 .loyalty-card{display:flex;align-items:center;gap:14px;padding:18px 20px;border:1px solid rgba(232,193,74,.45)}
+
+/* QA pass: closed mobile nav must leave the tab order, not just slide away */
+.mnav{visibility:hidden;transition:transform .25s,visibility 0s .25s}
+.mnav.open{visibility:visible;transition:transform .25s}
+.thumb-btn{padding:0;border:0;background:none;cursor:pointer;border-radius:12px}
+.thumb-btn img{display:block}
+.thumb-btn.on img{border-color:var(--gold-dark)}
+.bubble-more{border:0;background:none;cursor:pointer;color:inherit;opacity:.65;font-weight:900;padding:0 2px;line-height:1}

@@ -13,7 +13,7 @@ function meta(attr, key) {
   return el;
 }
 function setMeta(attr, key, value) {
-  if (value === undefined || value === null || value === '') return;
+  if (value === undefined || value === null) return; // '' clears a previous route's value
   meta(attr, key).setAttribute('content', String(value));
 }
 function link(rel, hreflang) {
@@ -38,7 +38,7 @@ export function useSeo({ path = '/', title, description, image, type = 'website'
     const clean = (path || '/').split('?')[0] || '/';
     const url = SITE + clean + (lang === 'en' ? '?lang=en' : '');
     const desc = clip(description);
-    const img = image || DEFAULT_IMAGE;
+    const img = image ? (/^https?:\/\//i.test(image) ? image : SITE + (image.startsWith('/') ? image : '/' + image)) : DEFAULT_IMAGE;
     document.title = title;
     setMeta('name', 'description', desc);
     setMeta('property', 'og:title', title);
@@ -89,7 +89,8 @@ export const productLd = (p, name) => ({
   sku: String(p.id),
   brand: p.brand ? { '@type': 'Brand', name: p.brand } : undefined,
   category: p.category_name || undefined,
-  offers: {
+  // price<=0 means "price set in shop": omit the Offer rather than publish 0 EGP
+  offers: Number(p.price) > 0 ? {
     '@type': 'Offer',
     url: SITE + '/product/' + p.id,
     priceCurrency: 'EGP',
@@ -99,5 +100,5 @@ export const productLd = (p, name) => ({
       : p.condition === 'refurbished' ? 'https://schema.org/RefurbishedCondition'
         : 'https://schema.org/UsedCondition',
     seller: { '@type': 'Organization', name: 'Z.STORE' },
-  },
+  } : undefined,
 });

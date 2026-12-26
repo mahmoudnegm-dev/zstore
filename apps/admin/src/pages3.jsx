@@ -80,6 +80,8 @@ function Offers() {
 
   const save = async () => {
     if (!String(form.title || '').trim()) return toast('اكتب عنوان العرض', true);
+    const dv = Number(form.discount_value);
+    if (!(dv > 0) || (form.discount_type === 'percent' && dv > 100)) return toast(form.discount_type === 'percent' ? 'نسبة الخصم لازم تكون بين 1 و100' : 'اكتب قيمة خصم أكبر من صفر', true);
     if (form.starts_at && form.ends_at && form.ends_at <= form.starts_at) return toast('تاريخ النهاية لازم يكون بعد البداية', true);
     setBusy(true);
     const body = {
@@ -162,13 +164,18 @@ function Coupons() {
   return <CrudPage path="coupons" title="كوبون" search={false}
     defaults={{ code: '', type: 'percent', value: '', min_subtotal: '', max_discount: '', starts_at: '', ends_at: '', usage_limit: '', per_phone_limit: '', active: 1 }}
     toForm={r => ({ ...r, starts_at: dtIn(r.starts_at), ends_at: dtIn(r.ends_at), min_subtotal: r.min_subtotal ?? '', max_discount: r.max_discount ?? '', usage_limit: r.usage_limit ?? '', per_phone_limit: r.per_phone_limit ?? '' })}
-    beforeSave={f => ({
+    beforeSave={f => {
+      if (!String(f.code || '').trim()) throw new Error('اكتب كود الكوبون');
+      if (!(Number(f.value) > 0) || (f.type === 'percent' && Number(f.value) > 100)) throw new Error(f.type === 'percent' ? 'نسبة الخصم لازم تكون بين 1 و100' : 'اكتب قيمة خصم أكبر من صفر');
+      if (f.starts_at && f.ends_at && f.ends_at <= f.starts_at) throw new Error('تاريخ النهاية لازم يكون بعد البداية');
+      return {
       code: String(f.code || '').trim().toUpperCase(), type: f.type, value: Number(f.value) || 0,
       min_subtotal: numOrNull(f.min_subtotal), max_discount: numOrNull(f.max_discount),
       starts_at: dtOut(f.starts_at), ends_at: dtOut(f.ends_at),
       usage_limit: numOrNull(f.usage_limit), per_phone_limit: numOrNull(f.per_phone_limit),
       active: f.active ? 1 : 0,
-    })}
+      };
+    }}
     columns={[
       { h: 'الكود', r: r => <bdi><b>{r.code}</b></bdi> },
       { h: 'الخصم', num: true, r: r => <span className="badge gold">{r.type === 'fixed' ? `${money(r.value)} ج.م` : `${money(r.value)}%`}</span> },
@@ -231,6 +238,9 @@ export function TickerSettings() {
   const dirty = !!s && (f.enabled !== (String(s.ticker_enabled ?? '0') === '1') || f.items !== (s.ticker_items || '') || f.speed !== clampSpeed(s.ticker_speed));
   const save = async () => {
     if (f.enabled && !items.length) return toast('اكتب عرضاً واحداً على الأقل أو عطّل الشريط', true);
+    if (items.length > 20) return toast('الشريط يعرض 20 عرضاً كحد أقصى — قلّل الأسطر', true);
+    const badLink = items.find(i => i.link && !/^\/(?!\/)/.test(i.link));
+    if (badLink) return toast('رابط العرض لازم يكون مساراً داخل الموقع يبدأ بـ / — راجع: ' + badLink.text, true);
     const body = {
       ticker_enabled: f.enabled ? '1' : '0',
       ticker_items: f.items.split('\n').map(x => x.trim()).filter(Boolean).join('\n'),
@@ -292,6 +302,7 @@ export function TickerSettings() {
 export function OffersCoupons() {
   const [params] = useSearchParams();
   const [tab, setTab] = useState(() => (['offers', 'coupons', 'ticker'].includes(params.get('tab')) ? params.get('tab') : 'offers'));
+  useEffect(() => { const t = params.get('tab'); if (['offers', 'coupons', 'ticker'].includes(t)) setTab(t); }, [params]);
   return <>
     <div className="tools">{[['offers', 'العروض'], ['coupons', 'الكوبونات'], ['ticker', 'شريط العروض المتحرك']].map(([k, l]) => <button key={k} className={'btn ' + (tab === k ? '' : 'ghost')} onClick={() => setTab(k)}>{l}</button>)}</div>
     {tab === 'offers' ? <Offers /> : tab === 'coupons' ? <Coupons /> : <TickerSettings />}
@@ -346,11 +357,12 @@ export function HomepageSections() {
   const [data, reload, err] = useLoad('/sections');
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState('');
+  const [draftSaved, setDraftSaved] = useState(false);
   const [dragIdx, setDragIdx] = useState(null);
   const toast = useToast();
   const [ask, confirmEl] = useConfirm();
   const rows = draft ?? arr(data);
-  const touch = next => setDraft(next.map((s, i) => ({ ...s, sort: i })));
+  const touch = next => { setDraftSaved(false); setDraft(next.map((s, i) => ({ ...s, sort: i }))); };
   const move = (i, d) => {
     const next = [...rows]; const j = i + d;
     if (j < 0 || j >= next.length) return;
@@ -380,7 +392,7 @@ export function HomepageSections() {
   const payload = () => rows.map((s, i) => ({ key: s.key, title: s.title, enabled: s.enabled ? 1 : 0, sort: i }));
   const saveDraft = async () => {
     setBusy('draft');
-    try { await api('/sections', { method: 'PUT', body: payload() }); toast('تم حفظ المسودة'); reload(); }
+    try { await api('/sections', { method: 'PUT', body: payload() }); setDraftSaved(true); toast('تم حفظ المسودة'); reload(); }
     catch (e) { toast(e.message, true); } finally { setBusy(''); }
   };
   const doPublish = async () => {
@@ -428,7 +440,7 @@ export function HomepageSections() {
     <div className="tools">
       <button className="btn ghost" disabled={!!busy || !rows.length} onClick={saveDraft}>{busy === 'draft' ? '...' : 'حفظ المسودة'}</button>
       <button className="btn" disabled={!!busy || !rows.length} onClick={publish}>{busy === 'publish' ? '...' : 'نشر على الموقع'}</button>
-      {draft && <span className="badge warn">تعديلات غير منشورة</span>}
+      {draft && <span className="badge warn">{draftSaved ? 'مسودة محفوظة — غير منشورة بعد' : 'تعديلات غير محفوظة'}</span>}
     </div>
     {confirmEl}
   </>;
@@ -508,7 +520,7 @@ function parseDelimited(text) {
   if (!head.includes('name')) throw new Error('لازم عمود name (أو الاسم) في صف العناوين');
   return rows.slice(1).map(cells => {
     const o = {};
-    head.forEach((k, i) => { const v = (cells[i] ?? '').trim(); if (k && v !== '') o[k] = BULK_NUM.has(k) ? Number(v) : v; });
+    head.forEach((k, i) => { const v = (cells[i] ?? '').trim(); if (k && v !== '') { if (BULK_NUM.has(k) && !Number.isFinite(Number(v.replace(/,/g, '')))) throw new Error(`قيمة رقمية غير صحيحة في عمود ${k}: ${v}`); o[k] = BULK_NUM.has(k) ? Number(v.replace(/,/g, '')) : v; } });
     return o;
   });
 }
@@ -520,7 +532,7 @@ function parseBulk(text) {
     const j = JSON.parse(t);
     const list = Array.isArray(j) ? j : j.products;
     if (!Array.isArray(list) || !list.length) throw new Error('صيغة JSON غير صحيحة — المتوقع مصفوفة منتجات');
-    return list.map(o => { const { image_url, ...rest } = o; return image_url && !rest.image ? { ...rest, image: image_url } : rest; });
+    return list.map(o => { if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('كل منتج في JSON لازم يكون كائناً فيه name على الأقل'); const { image_url, ...rest } = o; return image_url && !rest.image ? { ...rest, image: image_url } : rest; });
   }
   return parseDelimited(t);
 }
@@ -564,7 +576,7 @@ export function BulkProducts() {
         <button className="btn ghost" onClick={() => setText(BULK_EXAMPLE)}>تعبئة مثال</button>
         {text && <button className="btn ghost" onClick={() => { setText(''); setResult(null); }}>مسح</button>}
       </div>
-      <textarea className="input bulk-input" dir="ltr" rows={10} value={text} onChange={e => setText(e.target.value)}
+      <textarea className="input bulk-input" dir="ltr" rows={10} aria-label="بيانات المنتجات بالجملة" value={text} onChange={e => setText(e.target.value)}
         placeholder={'name,brand,price,stock,image\niPhone 15,Apple,52000,10,https://…'} />
       {parsed?.error && <div className="err" style={{ marginTop: 10 }}>{parsed.error}</div>}
       {parsed?.list && <>
@@ -623,6 +635,7 @@ export function Variants() {
   const save = async () => {
     if (!form.product_id) return toast('اختر المنتج', true);
     if (!String(form.color || '').trim() && !String(form.storage || '').trim()) return toast('اكتب اللون أو السعة على الأقل', true);
+    if (form.price !== '' && form.price != null && !(Number(form.price) >= 0)) return toast('السعر لازم يكون صفراً أو أكبر', true);
     setBusy(true);
     const body = {
       product_id: Number(form.product_id), color: form.color?.trim() || null, storage: form.storage?.trim() || null,
@@ -800,7 +813,7 @@ export function Loyalty({ me }) {
   };
   const adjust = () => {
     const points = Number(adj.points);
-    if (!points) return toast('اكتب عدد النقاط (موجب للإضافة، سالب للخصم)', true);
+    if (!points || !Number.isInteger(points)) return toast('اكتب عدد نقاط صحيحاً (موجب للإضافة، سالب للخصم)', true);
     if (!adj.reason.trim()) return toast('سبب التعديل مطلوب', true);
     ask(`${points > 0 ? 'إضافة' : 'خصم'} ${Math.abs(points)} نقطة؟ السبب: ${adj.reason.trim()}`, async () => {
       setBusy(true);
