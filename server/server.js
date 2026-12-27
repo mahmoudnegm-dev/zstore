@@ -1599,7 +1599,7 @@ pub.put('/account/me', noStore, custAttach, limit(30, 3600e3, { db: true }), h(a
   try { const cid = await ensureCustomer({ ...req.customer, name, address }); await db.run('UPDATE customers SET name=?, address=? WHERE id=?', name, address, cid); } catch (e) { console.error('customer sync', e.message); }
   res.json({ account: custOut({ ...req.customer, name, address, email, photo }) });
 }));
-pub.post('/orders', noStore, custAttach, limit(8, 3600e3, { db: true }), h(async (req, res) => {
+pub.post('/orders', noStore, custAttach, limit(Number(process.env.ORDER_RATE_LIMIT) || 8, 3600e3, { db: true }), h(async (req, res) => {
   // the store UI asks customers to sign in first; the API still accepts a guest order so a partial deploy can never break ordering
   const b = req.body, name = str(b.name, 100), phone = str(b.phone, 30);
   if (!name || !/^[0-9+\s-]{8,20}$/.test(phone || '')) throw bad('الاسم ورقم هاتف صحيح مطلوبان');
